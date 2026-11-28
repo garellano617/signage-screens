@@ -1320,13 +1320,16 @@ async function renderLayers(main, id, kind) {
     L.holidays.forEach(x => { if (x.yearly) { const n = Holidays.next(x, today); if (n) { x.start = n.start; x.end = n.end; } } });
     const pics = images.slice().sort((a, b) => (b.category === "background") - (a.category === "background"));
     const day = d => new Date(d + "T12:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+    // Short date as a reference next to each holiday ("Nov 26").
+    const short = d => d ? new Date(d + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
     const now = Holidays.active(L.holidays, today);
     const redraw = () => { paintBg(); renderOverlay(); drawSide(); };
     const card = (x, i) => {
       const inf = x.key ? Holidays.info(x.key) : null, n = Holidays.next(x, today), on = Holidays.isActive(x, today);
       const m = x.mediaId ? images.find(p => p.id === x.mediaId) : null;
       return h("div", { class: "sub-item hol-item" + (on ? " on" : "") },
-        h("div", { class: "layer-head" }, h("strong", { class: "small" }, (inf ? inf.emoji : "🎉") + " " + (x.name || "Holiday")),
+        h("div", { class: "layer-head" }, h("strong", { class: "small" }, (inf ? inf.emoji : "🎉") + " " + (x.name || "Holiday"),
+          h("span", { class: "muted", style: "font-weight:normal" }, " · " + (x.key ? short(Holidays.dayOf(x.key, today)) : short(n ? n.start : x.start)))),
           sw(x.enabled !== false, v => { x.enabled = v; change(); drawSide(); })),
         x.key ? null : field("Name", h("input", { value: x.name, maxlength: 40, placeholder: "Store anniversary", oninput: e => { x.name = e.target.value; change(); } })),
         h("div", { class: "row" },
@@ -1358,7 +1361,7 @@ async function renderLayers(main, id, kind) {
       L.holidays.push(x); change(); drawSide();
       toast("Added. Now choose its background picture" + (k === "custom" ? ", name" : "") + " and dates.");
     } }, h("option", { value: "" }, "+ Add a holiday…"),
-      Holidays.list().filter(o => !used.has(o.key)).map(o => h("option", { value: o.key }, o.emoji + " " + o.name)),
+      Holidays.list().filter(o => !used.has(o.key)).map(o => h("option", { value: o.key }, o.emoji + " " + o.name + " · " + short(Holidays.dayOf(o.key, today)))),
       h("option", { value: "custom" }, "🎉 Custom holiday or event…"));
     return [
       h("div", { class: "layer-head", style: "margin-top:1.25rem" }, h("strong", {}, "🗓️ Scheduled Backgrounds")),

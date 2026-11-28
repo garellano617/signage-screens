@@ -117,6 +117,13 @@
     if (a + k[5] * DAY < t) a = k[3](y + 1);
     return { key: key, name: k[1], start: fmt(a - k[4] * DAY), end: fmt(a + k[5] * DAY), yearly: true, mediaId: null, color: "", enabled: true };
   }
+  /** The next day ("YYYY-MM-DD") this American holiday falls on, on or after ymd (today counts). */
+  function dayOf(key, ymd) {
+    var k = BY_KEY[key], t = parse(ymd);
+    if (!k || isNaN(t)) return "";
+    var a = k[3](yearOf(t));
+    return fmt(a < t ? k[3](yearOf(t) + 1) : a);
+  }
   var info = function (key) { var k = BY_KEY[key]; return k ? { key: k[0], name: k[1], emoji: k[2] } : null; };
   var list = function () { return US_HOLIDAYS.map(function (k) { return { key: k[0], name: k[1], emoji: k[2] }; }); };
 
@@ -129,5 +136,5 @@
     return (zone && tryZone(zone)) || (fallback && tryZone(fallback)) || d.toISOString().slice(0, 10);
   }
 
-  return { isBackground: isBackground, list: list, info: info, create: create, isActive: isActive, active: active, next: next, today: today, parse: parse, fmt: fmt };
+  return { dayOf: dayOf, isBackground: isBackground, list: list, info: info, create: create, isActive: isActive, active: active, next: next, today: today, parse: parse, fmt: fmt };
 });
