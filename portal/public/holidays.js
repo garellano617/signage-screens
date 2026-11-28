@@ -78,6 +78,20 @@
     for (var yy = y - 1; yy <= y + 1; yy++) { var a = anchor(h, yy); out.push([a + o[0] * DAY, a + o[1] * DAY]); }
     return out;
   }
+  /**
+   * Is this design block part of the design's own background (what a holiday picture replaces)? Anything locked at
+   * the bottom, and any picture, video or shape that isn't over the Specials panel and fills the screen from the
+   * top-left corner (a background added without locking it).
+   */
+  function isBackground(b) {
+    if (!b || b.kind === "text") return false;
+    if (b.locked) return true;
+    if (b.above || typeof b.x !== "number" || typeof b.y !== "number") return false;
+    var near = function (v) { return Math.abs(v) <= 5; };
+    if (b.kind === "image" || b.kind === "video") return b.w >= 95 && near(b.x) && near(b.y);
+    if (b.kind === "shape") return b.w >= 95 && b.h >= 50 && near(b.x) && near(b.y) && !b.rot;
+    return false;
+  }
   /** Is this holiday on (and does it have something to show) on date ymd ("YYYY-MM-DD")? */
   function isActive(h, ymd) {
     var t = parse(ymd);
@@ -115,5 +129,5 @@
     return (zone && tryZone(zone)) || (fallback && tryZone(fallback)) || d.toISOString().slice(0, 10);
   }
 
-  return { list: list, info: info, create: create, isActive: isActive, active: active, next: next, today: today, parse: parse, fmt: fmt };
+  return { isBackground: isBackground, list: list, info: info, create: create, isActive: isActive, active: active, next: next, today: today, parse: parse, fmt: fmt };
 });

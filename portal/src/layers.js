@@ -71,7 +71,7 @@ function sanitizeHolidays(list, checkImage) {
 
 /**
  * The design as it shows on date ymd: when a holiday is on, its picture replaces the design's own background
- * (the locked pictures at the bottom), locked at the bottom the same way, and its colour replaces the background
+ * (the locked pictures at the bottom, and full-screen pictures / videos / shapes even if not locked), locked at the bottom the same way, and its colour replaces the background
  * colour. Once the holiday is over, the design's own background is back (nothing is changed in the saved design).
  */
 function applyHolidays(layers, ymd) {
@@ -80,7 +80,7 @@ function applyHolidays(layers, ymd) {
   const out = JSON.parse(JSON.stringify(layers));
   if (h.color) out.background = h.color;
   if (h.mediaId) {
-    const keep = out.text.enabled ? out.text.blocks.filter(b => !b.locked) : [];
+    const keep = out.text.enabled ? out.text.blocks.filter(b => !Holidays.isBackground(b)) : [];
     const bg = sanitizeLayers({ text: { blocks: [{ kind: "image", mediaId: h.mediaId, w: 100, x: 0, y: 0, locked: true, bgOpacity: 0 }] } }, () => true).text.blocks[0];
     bg.track = 0;
     if (!out.text.enabled) out.text = { ...out.text, enabled: true, cycle: 0, ticker: { ...out.text.ticker, enabled: false } };

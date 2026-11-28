@@ -1414,6 +1414,13 @@ test("holiday backgrounds: American dates, yearly repeat, and the TV's design sw
   assert.equal(applyHolidays(once, "2027-03-02").holiday, undefined);
   assert.equal(applyHolidays(once, "2026-06-01").holiday, undefined);
   assert.equal(applyHolidays(sanitizeLayers({ holidays: [{ name: "X", start: "2026-03-01", end: "2026-03-03", color: "#00ff00", enabled: false }] }, () => true), "2026-03-02").holiday, undefined);
+  // A full-screen background that was never locked is replaced too; a smaller picture and a picture over Specials stay.
+  const unl = sanitizeLayers({ text: { enabled: true, blocks: [
+    { kind: "image", mediaId: 5, w: 100, x: 0, y: 0 }, { kind: "video", mediaId: 6, w: 120, h: 70, x: -2, y: -1 },
+    { kind: "image", mediaId: 7, w: 30, x: 60, y: 10 }, { kind: "image", mediaId: 8, w: 100, x: 0, y: 0, above: true }, { kind: "text", text: "Hi" }] },
+    holidays: [{ name: "Sale", start: "2026-03-01", end: "2026-03-03", mediaId: 9 }] }, () => true);
+  assert.deepEqual(applyHolidays(unl, "2026-03-02").text.blocks.map(b => b.mediaId || b.text), [9, 7, 8, "Hi"]);
+  assert.deepEqual(applyHolidays(unl, "2026-03-04").text.blocks.map(b => b.mediaId || b.text), [5, 6, 7, 8, "Hi"]);
 
   // On a real screen: the holiday picture replaces the locked background (locked too), then the normal one is back.
   const { get, run } = require("../src/db");

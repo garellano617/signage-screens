@@ -1171,10 +1171,10 @@ async function renderLayers(main, id, kind) {
   function hookBlock(node, b, i) {
     blockNodes[i] = node;
     // Locked at the bottom (backgrounds): not clickable on the screen; pick it from its timeline bar to unlock it.
+    // Previewing a holiday with a picture: the design's own background is hidden, as on the TV.
+    node.style.visibility = pvHoliday && pvHoliday.mediaId && Holidays.isBackground(b) ? "hidden" : "";
     if (b.locked) {
       node.style.pointerEvents = "none"; node.classList.toggle("ed-selected", isSelB(i));
-      // Previewing a holiday with a picture: the design's own background is hidden, as on the TV.
-      node.style.visibility = pvHoliday && pvHoliday.mediaId ? "hidden" : "";
       return;
     }
     node.style.pointerEvents = "auto";
