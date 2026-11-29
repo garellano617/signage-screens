@@ -553,3 +553,4 @@ dialog:has(.widget-dialog) { width: min(920px, calc(100vw - 32px)); }
 .hol-bar { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; margin: 0 0 .6rem; padding: .45rem .7rem; border-radius: 8px; border: 1px solid #f59e0b; background: rgba(245, 158, 11, .14); }
 .hol-bar[hidden] { display: none; }
 .hol-bar button { margin-left: auto; }
+.ed-preview .ed-hol-hidden { visibility: hidden !important; }

@@ -1199,8 +1199,9 @@ async function renderLayers(main, id, kind) {
   function hookBlock(node, b, i) {
     blockNodes[i] = node;
     // Locked at the bottom (backgrounds): not clickable on the screen; pick it from its timeline bar to unlock it.
-    // Previewing a holiday with a picture: the design's own background is hidden, as on the TV.
-    node.style.visibility = pvHoliday && pvHoliday.mediaId && Holidays.isBackground(b) ? "hidden" : "";
+    // Previewing a holiday with a picture: the design's own background is hidden, as on the TV. (A class, not
+    // style.visibility: the timeline's playback sets that on every timed item and would show it again.)
+    node.classList.toggle("ed-hol-hidden", !!(pvHoliday && pvHoliday.mediaId && Holidays.isBackground(b)));
     if (b.locked) {
       node.style.pointerEvents = "none"; node.classList.toggle("ed-selected", isSelB(i));
       return;
