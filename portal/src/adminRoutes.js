@@ -1187,7 +1187,7 @@ router.post("/billing/setup", auth.requireAdmin, async (req, res) => {
   const c = loadCustomer(req.cid);
   if (!c.self_signup) throw bad("Please contact us to change your plan.");
   const r = await billing.selfSignup({ signageId: c.id, name: c.name, contactName: c.contact_name, email: c.email, phone: c.phone,
-    lang: req.body.lang === "es" ? "es" : "en" });
+    lang: ["es", "pt"].includes(req.body.lang) ? req.body.lang : "en" });
   if (r.id && c.billing_client_id !== r.id) run("UPDATE customers SET billing_client_id = ? WHERE id = ?", r.id, c.id);
   res.json({ url: r.portalUrl, setupDone: !!r.setupDone });
 });
@@ -1374,7 +1374,7 @@ router.get("/ai/help", (req, res) => {
 router.post("/ai/help", async (req, res) => {
   const b = req.body || {};
   const question = str(b.question, 1500, "Question").trim();
-  const lang = b.lang === "es" ? "es" : "en";
+  const lang = ["es", "pt"].includes(b.lang) ? b.lang : "en";
   if (!question) throw bad("Type a question.");
   if (!ai.enabled()) throw new ai.AiError(503, "AI help isn't set up yet. Add ANTHROPIC_API_KEY on the server.");
   const limit = ai.helpDailyLimit();

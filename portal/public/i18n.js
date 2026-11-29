@@ -1,14 +1,16 @@
 "use strict";
-/* Portal language: English (default) or Spanish (Mexico).
+/* Portal language: English (default), Spanish (Mexico) or Portuguese (Brazil).
  * The portal is written in English; in Spanish, every piece of portal text that appears on the page is swapped for
- * its translation (window.I18N_ES, from i18n-es.js) as it is drawn. What people type (screen names, designs,
+ * its translation (window.I18N_ES / I18N_PT, from i18n-es.js / i18n-pt.js) as it is drawn. What people type (screen names, designs,
  * descriptions) is never translated. Choice is kept in this browser. */
 (function () {
   var KEY = "portalLang";
   var lang = "en";
-  try { lang = localStorage.getItem(KEY) === "es" ? "es" : "en"; } catch (e) { /* private window: English */ }
-  var dict = window.I18N_ES || { exact: {}, patterns: [] };
+  try { var saved = localStorage.getItem(KEY); lang = saved === "es" || saved === "pt" ? saved : "en"; } catch (e) { /* private window: English */ }
+  var dict = (lang === "pt" ? window.I18N_PT : window.I18N_ES) || { exact: {}, patterns: [] };
   var exact = dict.exact;
+  // Keys written with a space at either end ("New here? ") also match the trimmed text on the page.
+  Object.keys(exact).forEach(function (k) { var c = k.trim(); if (c !== k && !Object.prototype.hasOwnProperty.call(exact, c)) exact[c] = String(exact[k]).trim(); });
   // "Uploading {0} file(s)…" → /^Uploading (.+?) file\(s\)…$/ ; the parts are translated too ("4 h ago").
   var esc = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); };
   var patterns = dict.patterns.map(function (p) {
@@ -20,7 +22,7 @@
   }).sort(function (a, b) { return b.lit - a.lit; });
 
   function t(s) {
-    if (lang !== "es" || !s) return s;
+    if (lang === "en" || !s) return s;
     var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s), core = m[2];
     if (!core) return s;
     var out = tr(core, 0);
@@ -68,8 +70,8 @@
   }
 
   function start() {
-    document.documentElement.lang = lang === "es" ? "es-MX" : "en";
-    if (lang !== "es") return;
+    document.documentElement.lang = lang === "es" ? "es-MX" : lang === "pt" ? "pt-BR" : "en";
+    if (lang === "en") return;
     walk(document.body);
     new MutationObserver(function (list) {
       list.forEach(function (m) {
@@ -86,14 +88,14 @@
   }
   if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
 
-  /** The language switch: "EN | ES". Reloads the page in the other language. */
+  /** The language switch: "EN | ES | PT". Reloads the page in the other language. */
   function switcher() {
     var box = document.createElement("div");
     box.className = "lang-switch";
     box.setAttribute("data-noi18n", "");
     box.setAttribute("role", "group");
-    box.setAttribute("aria-label", lang === "es" ? "Idioma" : "Language");
-    [["en", "EN", "English"], ["es", "ES", "Español (México)"]].forEach(function (o) {
+    box.setAttribute("aria-label", lang === "en" ? "Language" : "Idioma");
+    [["en", "EN", "English"], ["es", "ES", "Español (México)"], ["pt", "PT", "Português (Brasil)"]].forEach(function (o) {
       var b = document.createElement("button");
       b.type = "button";
       b.textContent = o[1];

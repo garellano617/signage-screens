@@ -3390,7 +3390,7 @@ async function renderBilling(main) {
         // Open the tab right away (phones block tabs opened later), then send it to the setup page.
         const w = window.open("", "_blank");
         try {
-          const r = await api("POST", "/billing/setup", { lang: I18N.lang() === "es" ? "es" : "en" });
+          const r = await api("POST", "/billing/setup", { lang: ["es", "pt"].includes(I18N.lang()) ? I18N.lang() : "en" });
           if (w) { w.location = r.url; toast("Your billing page opened in a new tab. Come back here when you're done."); } else location.href = r.url;
         } catch (ex) { if (w) w.close(); toast(ex.message, true); }
         btn.disabled = false;

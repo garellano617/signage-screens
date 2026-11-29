@@ -162,7 +162,7 @@ The guide:
 async function help({ question, history, context, images = [] }) {
   if (!enabled()) throw new AiError(503, "AI help isn't set up yet. Add ANTHROPIC_API_KEY on the server.");
   const Anthropic = require("@anthropic-ai/sdk").default;
-  const where = `[The person is on the page: ${context.page || "unknown"}. They are ${context.role}${context.clientName ? " (client: " + context.clientName + ")" : ""}.${context.lang === "es" ? " Their portal is shown in Spanish (Mexico): answer in Mexican Spanish, and name buttons and menus in Spanish (for example Screens = Pantallas, Design = Diseño, Video walls = Muros de video, Media = Medios, Save = Guardar)." : ""}]`;
+  const where = `[The person is on the page: ${context.page || "unknown"}. They are ${context.role}${context.clientName ? " (client: " + context.clientName + ")" : ""}.${context.lang === "es" ? " Their portal is shown in Spanish (Mexico): answer in Mexican Spanish, and name buttons and menus in Spanish (for example Screens = Pantallas, Design = Diseño, Video walls = Muros de video, Media = Medios, Save = Guardar)." : context.lang === "pt" ? " Their portal is shown in Portuguese (Brazil): answer in Brazilian Portuguese, and name buttons and menus in Portuguese (for example Screens = Telas, Design = Design, Video walls = Videowalls, Media = Mídia, Specials = Ofertas, Templates = Modelos, Save = Salvar)." : ""}]`;
   let res;
   try {
     res = await getClient().beta.messages.create({
