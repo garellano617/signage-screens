@@ -182,6 +182,8 @@ function sanitizeLayers(input, checkImage) {
     };
   }).filter(b => (b.kind === "text" ? b.text.trim() : b.kind === "shape" ? true : b.mediaId))
     .map(b => (b.locked ? Object.assign(b, { above: false }) : b))
+    // Only one background locked at the bottom (the first one); any others become normal items.
+    .map((b, k, all) => (b.locked && all.findIndex(x => x.locked) !== k ? Object.assign(b, { locked: false }) : b))
     .sort((a, c) => (c.locked ? 1 : 0) - (a.locked ? 1 : 0));
   return {
     video: { enabled: v.enabled !== false, region: pick(v.region, REGIONS, d.video.region) },

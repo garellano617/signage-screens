@@ -1411,7 +1411,20 @@ async function renderLayers(main, id, kind) {
       add];
   }
 
-  function addBackground(m) {
+  /**
+   * Only one background can be locked at the bottom. Asks before replacing the one that's there (it's removed).
+   * Returns false if they'd rather keep it. keep = the block being locked (never removed).
+   */
+  async function oneBackground(keep) {
+    const old = L.text.blocks.filter(x => x.locked && x !== keep);
+    if (!old.length) return true;
+    const name = old.map(x => x.kind === "shape" ? shapeLabel(x) : (x.image && x.image.name) || "Picture").join(", ");
+    if (!await confirmDlg("Replace the background?", "Only one background can be locked at the bottom. “" + name + "” will be removed and this one takes its place. You can still leave without saving to get it back.", "Replace")) return false;
+    L.text.blocks = L.text.blocks.filter(x => !old.includes(x));
+    return true;
+  }
+  async function addBackground(m) {
+    if (!await oneBackground()) return;
     addBlock({ kind: "image", mediaId: m.id, image: { src: m.src, name: m.name }, w: 100, x: 0, y: 0, text: "", fx: "none" });
     const bg = L.text.blocks.pop();
     bg.above = false;
@@ -1839,9 +1852,11 @@ async function renderLayers(main, id, kind) {
         // Size and place can't change while it's locked.
         kids.forEach(k => k.querySelectorAll && k.matches && (k.matches("label.tb-num") ? [k] : []).forEach(l => { if (/^(Width|Height|Turn|Text size)/.test(l.title || "")) l.querySelectorAll("input").forEach(x => { x.disabled = true; }); }));
       }
-      if (b.kind !== "text" && !b.pin) kids.push(tbBtn("📌 Lock at bottom", false, () => {
+      if (b.kind !== "text" && !b.pin) kids.push(tbBtn("📌 Lock at bottom", false, async () => {
+        if (!await oneBackground(b)) return;
+        const k = L.text.blocks.indexOf(b);
         b.locked = true; b.above = false; b.grp = 0;
-        L.text.blocks.splice(i, 1); L.text.blocks.unshift(b); sel.i = 0;
+        L.text.blocks.splice(k, 1); L.text.blocks.unshift(b); sel.i = 0;
         change(); drawToolbar(); placeFrame(); toast("Locked at the bottom: it stays under everything and clicks go to what's on top.");
       }, "Keep it under everything and stop it being clicked or moved on the screen (for backgrounds)"));
       kids.push(
