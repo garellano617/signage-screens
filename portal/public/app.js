@@ -1207,10 +1207,20 @@ async function renderLayers(main, id, kind) {
       return;
     }
     node.style.pointerEvents = "auto";
-    node.style.cursor = "move";
+    node.style.cursor = b.pin ? "pointer" : "move";
     node.classList.toggle("ed-selected", isSelB(i));
+    node.classList.toggle("ed-pinned", !!b.pin);
     node.addEventListener("pointerdown", e => {
       e.preventDefault(); e.stopPropagation(); unfocus();
+      // Locked in place: tap selects it (to edit its words, colours…), it never moves.
+      if (b.pin && !(e.ctrlKey || e.metaKey || e.shiftKey || multiMode)) {
+        const wasSel = isSel("block", i) && !multi.size, sx = e.clientX, sy = e.clientY;
+        if (!wasSel) { select({ type: "block", i }); return; }
+        const under = document.elementsFromPoint(sx, sy).map(el => el.closest && el.closest(".so-text")).filter(Boolean);
+        const order = [...new Set(under)].map(n => blockNodes.indexOf(n)).filter(k => k >= 0);
+        if (order.length > 1) select({ type: "block", i: order[(order.indexOf(i) + 1) % order.length] });
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.shiftKey || multiMode) { select({ type: "block", i }, false, true); return; }
       const wasSel = isSel("block", i) && !multi.size;
       // Part of the current selection (a group or several picked): keep them all selected and move them together.
@@ -1218,7 +1228,7 @@ async function renderLayers(main, id, kind) {
       if (!multi.has(b) && !isSel("block", i)) select({ type: "block", i });
       const box = pvOverlay.getBoundingClientRect();
       const sx = e.clientX, sy = e.clientY;
-      const movers = (multi.has(b) ? selectedBlocks() : [b]).map(x => {
+      const movers = (multi.has(b) ? selectedBlocks() : [b]).filter(x => !x.pin).map(x => {
         const n = blockNodes[L.text.blocks.indexOf(x)], r = n && n.getBoundingClientRect();
         return n && { b: x, n, x0: (r.left - box.left) / box.width * 100, y0: (r.top - box.top) / box.height * 100 };
       }).filter(Boolean);
@@ -1500,7 +1510,8 @@ async function renderLayers(main, id, kind) {
     const host = preview.parentNode;
     if (host && frame.parentNode !== host) { if (getComputedStyle(host).position === "static") host.style.position = "relative"; host.append(frame); }
     const group = multi.size >= 2;
-    const nodes = group ? selectedBlocks().map(x => blockNodes[L.text.blocks.indexOf(x)]) : isSel("block") && !L.text.blocks[sel.i].locked ? [blockNodes[sel.i]] : [];
+    const pinned = group ? selectedBlocks().some(x => x.pin) : isSel("block") && !!L.text.blocks[sel.i].pin;
+    const nodes = pinned ? [] : group ? selectedBlocks().map(x => blockNodes[L.text.blocks.indexOf(x)]) : isSel("block") && !L.text.blocks[sel.i].locked ? [blockNodes[sel.i]] : [];
     const node = nodes.length ? nodes[0] : null;
     const r0 = unionRect(nodes), pv = preview.getBoundingClientRect();
     frame.classList.toggle("group", group);
@@ -1816,13 +1827,25 @@ async function renderLayers(main, id, kind) {
         return;
       }
       const free = typeof b.x === "number";
-      if (b.kind !== "text") kids.push(tbBtn("📌 Lock at bottom", false, () => {
+      kids.push(b.pin
+        ? h("button", { type: "button", class: "small primary", title: "Let it be dragged and resized again", onclick: () => { b.pin = false; change(); drawToolbar(); placeFrame(); refresh(); toast("Unlocked: you can move and resize it again."); } }, "🔓 Unlock position")
+        : tbBtn("🔒 Lock in place", false, () => {
+          if (typeof b.x !== "number") { const n = blockNodes[i], box = pvOverlay.getBoundingClientRect(), r = n && n.getBoundingClientRect();
+            if (r && box.width) { b.x = Math.round((r.left - box.left) / box.width * 1000) / 10; b.y = Math.round((r.top - box.top) / box.height * 1000) / 10; } }
+          b.pin = true; change(); drawToolbar(); placeFrame(); refresh();
+          toast("Locked in place: it can't be dragged or resized by accident. You can still change its words and colours.");
+        }, "Keep it exactly where it is: it can't be dragged or resized by accident (you can still change its words, colours…)"));
+      if (b.pin) {
+        // Size and place can't change while it's locked.
+        kids.forEach(k => k.querySelectorAll && k.matches && (k.matches("label.tb-num") ? [k] : []).forEach(l => { if (/^(Width|Height|Turn|Text size)/.test(l.title || "")) l.querySelectorAll("input").forEach(x => { x.disabled = true; }); }));
+      }
+      if (b.kind !== "text" && !b.pin) kids.push(tbBtn("📌 Lock at bottom", false, () => {
         b.locked = true; b.above = false; b.grp = 0;
         L.text.blocks.splice(i, 1); L.text.blocks.unshift(b); sel.i = 0;
         change(); drawToolbar(); placeFrame(); toast("Locked at the bottom: it stays under everything and clicks go to what's on top.");
       }, "Keep it under everything and stop it being clicked or moved on the screen (for backgrounds)"));
       kids.push(
-        h("select", { title: "Snap to a spot", onchange: e => { b.position = e.target.value; b.x = null; b.y = null; change(); drawToolbar(); } },
+        b.pin ? null : h("select", { title: "Snap to a spot", onchange: e => { b.position = e.target.value; b.x = null; b.y = null; change(); drawToolbar(); } },
           free ? h("option", { value: "", selected: true }, "Placed by hand") : null, opts(POSITION_LABELS, free ? "" : b.position)),
         h("span", { class: "tb-group", title: "What's over / under what when things overlap" },
           h("span", { class: "small muted" }, "Order"),
@@ -2376,7 +2399,7 @@ async function renderLayers(main, id, kind) {
       idx.forEach(i => {
         const b = L.text.blocks[i], from = b.from || 0, to = b.to || len, label = blockLabel(b);
         const bar = tlClip((b.kind === "text" ? "tl-text" : b.kind === "widget" ? "tl-image tl-widget" : "tl-image") + (L.text.enabled ? "" : " off") + (isSelB(i) ? " sel" : "") + (b.grp ? " tl-grp" : ""),
-          from, to, (b.locked ? "📌 " : "") + (b.grp ? "🔒 " : "") + label, len, { onpointerdown: e => barDrag(e, b, i, "move") });
+          from, to, (b.locked ? "📌 " : "") + (b.pin ? "📍 " : "") + (b.grp ? "🔒 " : "") + label, len, { onpointerdown: e => barDrag(e, b, i, "move") });
         bar.dataset.i = i;
         if (b.grp) bar.style.setProperty("--gh", String((b.grp * 67) % 360));
         // Light ends: the entrance and exit transitions.
@@ -2452,7 +2475,7 @@ async function renderLayers(main, id, kind) {
 
   const onKey = e => {
     if (!isSel("block") && !multi.size || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || ""))) return;
-    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); if (selectedBlocks().some(x => x.pin)) { toast("It's locked in place. Tap Unlock position first, or use its Delete button."); return; } removeSelected(); }
     if (e.key === "Escape") select(null);
   };
   document.addEventListener("keydown", onKey);

@@ -169,6 +169,8 @@ function sanitizeLayers(input, checkImage) {
       wruns: kind === "text" && Array.isArray(b.wruns) ? b.wruns.slice(0, 60).map(r => ({ s: num(r && r.s, 0, 600, 0), e: num(r && r.e, 0, 600, 0), wt: num(r && r.wt, 100, 900, 400) })).filter(r => r.e > r.s) : [],
       // Locked at the bottom (backgrounds): always under everything, can't be clicked or dragged in the designer.
       locked: kind !== "text" && !!b.locked,
+      // Locked in place (any item): stays where it is, can't be dragged or resized in the designer (still editable).
+      pin: !!b.pin,
       // Stacking: true = over the Specials panel (and over the pictures/text under it). Order among blocks = list order.
       above: !!b.above,
       enter: pick(b.enter, TRANSITIONS, "none"),
