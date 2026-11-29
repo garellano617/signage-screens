@@ -1131,8 +1131,36 @@ async function renderLayers(main, id, kind) {
   // A design slide has no video: its background colour fills the screen.
   let slideBg = isSlide ? s.bg || "#0f172a" : null;
   // Holiday being previewed (Scheduled Backgrounds tab): its picture / colour shows instead of the design's own background.
-  let pvHoliday = null;
+  // When a holiday is on today, the editor opens showing it, exactly as the screens play it (pvAuto: follows
+  // whichever holiday is on as the dates are edited). "Show my normal background" switches back for editing.
+  const holToday = () => Holidays.today(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const holNow = () => (isSlide ? null : Holidays.active(L.holidays || [], holToday()));
+  let pvHoliday = holNow(), pvAuto = true;
+  const shortDay = d => new Date(d + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const holBar = h("div", { class: "hol-bar small", hidden: true });
+  const showHoliday = (x, auto) => { pvHoliday = x; pvAuto = !!auto; paintBg(); renderOverlay(); drawSide(); };
+  function drawHolBar() {
+    if (pvAuto) pvHoliday = holNow();
+    const now = holNow(), hp = pvHoliday, t = holToday();
+    const btn = (label, fn) => h("button", { type: "button", class: "small", onclick: fn }, label);
+    let kids = null;
+    if (hp && hp === now) {
+      const n = Holidays.next(hp, t);
+      kids = [h("span", {}, "▶ Playing now on your screens:"), h("strong", {}, hp.name), n ? h("span", {}, "until " + shortDay(n.end)) : null,
+        btn("Show my normal background", () => showHoliday(null))];
+    } else if (hp) {
+      const n = Holidays.next(hp, t);
+      kids = [h("span", {}, "👁 Preview, not playing yet:"), h("strong", {}, hp.name), n ? h("span", {}, shortDay(n.start) + " – " + shortDay(n.end)) : null,
+        btn(now ? "▶ Show what's playing" : "Stop preview", () => showHoliday(now, true))];
+    } else if (now) {
+      kids = [h("span", {}, "Showing your normal background. Your screens are playing:"), h("strong", {}, now.name),
+        btn("▶ Show what's playing", () => showHoliday(now, true))];
+    }
+    holBar.hidden = !kids;
+    holBar.replaceChildren(...(kids || []).filter(Boolean));
+  }
   const paintBg = () => {
+    drawHolBar();
     const hp = pvHoliday;
     preview.querySelector(".pv-bg").style.background = isSlide ? slideBg : (hp && hp.color) || L.background || "#000";
     preview.classList.toggle("hol-preview", !!hp);
@@ -1324,6 +1352,7 @@ async function renderLayers(main, id, kind) {
     const short = d => d ? new Date(d + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
     const now = Holidays.active(L.holidays, today);
     const redraw = () => { paintBg(); renderOverlay(); drawSide(); };
+    if (pvAuto && pvHoliday !== now) setTimeout(() => { paintBg(); renderOverlay(); }, 0);
     const card = (x, i) => {
       const inf = x.key ? Holidays.info(x.key) : null, n = Holidays.next(x, today), on = Holidays.isActive(x, today);
       const m = x.mediaId ? images.find(p => p.id === x.mediaId) : null;
@@ -1349,9 +1378,9 @@ async function renderLayers(main, id, kind) {
           x.enabled === false ? "Off." : on ? (now === x ? "✅ Showing now, until " + day(n ? n.end : x.end) + "." : "Another holiday higher in the list is showing now.")
             : n ? "Next: " + day(n.start) + " – " + day(n.end) + "." : "These dates have passed."),
         h("div", { class: "row", style: "gap:.4rem;flex-wrap:wrap" },
-          x.mediaId || x.color ? h("button", { type: "button", class: "small" + (pvHoliday === x ? " primary" : ""), onclick: () => { pvHoliday = pvHoliday === x ? null : x; redraw(); } }, pvHoliday === x ? "Stop preview" : "👁 Preview") : null,
+          x.mediaId || x.color ? h("button", { type: "button", class: "small" + (pvHoliday === x ? " primary" : ""), onclick: () => showHoliday(pvHoliday === x ? null : x, pvHoliday !== x && x === now) }, pvHoliday === x ? "Stop preview" : "👁 Preview") : null,
           i > 0 ? h("button", { type: "button", class: "small", title: "If two holidays overlap, the higher one shows", onclick: () => { L.holidays.splice(i - 1, 0, L.holidays.splice(i, 1)[0]); change(); drawSide(); } }, "↑ Move up") : null,
-          h("button", { type: "button", class: "small danger", onclick: () => { L.holidays.splice(i, 1); if (pvHoliday === x) pvHoliday = null; change(); redraw(); } }, "Remove")));
+          h("button", { type: "button", class: "small danger", onclick: () => { L.holidays.splice(i, 1); if (pvHoliday === x) { pvHoliday = null; pvAuto = true; } change(); redraw(); } }, "Remove")));
     };
     const used = new Set(L.holidays.map(x => x.key).filter(Boolean));
     const add = h("select", { "aria-label": "Add a holiday", onchange: e => {
@@ -1367,8 +1396,6 @@ async function renderLayers(main, id, kind) {
       h("div", { class: "layer-head", style: "margin-top:1.25rem" }, h("strong", {}, "🗓️ Scheduled Backgrounds")),
       h("p", { class: "small muted", style: "margin:0 0 .5rem" }, "Pick a holiday, its background and the dates. Your screens switch to it on the start date (locked at the bottom, under everything, like any background) and go back to your normal background after the last day. Save the design to turn it on."),
       h("p", { class: "small", style: "margin:0 0 .6rem" }, now ? "🎉 Showing on your screens today: " + now.name + "." : "Today your normal background is showing."),
-      pvHoliday ? h("div", { class: "row", style: "gap:.5rem;align-items:center;margin-bottom:.6rem" }, h("span", { class: "small" }, "👁 Previewing " + pvHoliday.name),
-        h("button", { type: "button", class: "small", onclick: () => { pvHoliday = null; redraw(); } }, "Stop preview")) : null,
       ...L.holidays.map(card),
       add];
   }
@@ -2434,7 +2461,7 @@ async function renderLayers(main, id, kind) {
     pageHead("Design", (isCh ? "Channel " : isSlide ? "Slide " : isWall ? "Video wall " + wallSize(s) + " · " : "") + s.name + " · " + clientName(), saveBtn),
     h("div", { class: "ed" },
       toolbar, side,
-      h("div", { class: "card ed-stage" }, preview,
+      h("div", { class: "card ed-stage" }, holBar, preview,
         h("p", { class: "small muted", style: "margin:.5rem 0 0" }, "Bottom to top: Background → Specials → Text, pictures, shapes & widgets → Effects.")),
       timeline));
   drawToolbar(); drawSide(); drawTimeline(); drawVideo(true); renderOverlay();
