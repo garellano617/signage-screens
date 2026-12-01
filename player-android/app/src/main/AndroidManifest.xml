@@ -41,6 +41,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Invisible helper that reopens the player after "Restart app" or a crash (own process). -->
+        <activity
+            android:name=".Restarter"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:process=":restarter"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Kiosk mode: when enabled from the player's menu, the app can be chosen as the device's home screen. -->
         <activity-alias
             android:name=".HomeAlias"

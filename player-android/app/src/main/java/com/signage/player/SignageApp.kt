@@ -24,7 +24,7 @@ class SignageApp : Application() {
             runCatching { prefs?.lastCrash = "App crashed: $text" }
             val loop = runCatching { prefs?.noteCrash(text) ?: false }.getOrDefault(false)
             runCatching { report(prefs, e, loop) }
-            if (!loop) scheduleRestart(this, 3_000)
+            if (!loop) Restarter.restart(this)
             android.os.Process.killProcess(android.os.Process.myPid())
             exitProcess(10)
         }
@@ -60,15 +60,25 @@ class SignageApp : Application() {
     }
 
     companion object {
-        fun scheduleRestart(ctx: Context, delayMs: Long) {
+        private fun restartIntent(ctx: Context, flags: Int): PendingIntent? {
             val intent = Intent(ctx, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            val pi = PendingIntent.getActivity(
-                ctx, 1, intent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
-            )
+            return PendingIntent.getActivity(ctx, 1, intent, PendingIntent.FLAG_IMMUTABLE or flags)
+        }
+
+        fun scheduleRestart(ctx: Context, delayMs: Long) {
+            val pi = restartIntent(ctx, PendingIntent.FLAG_CANCEL_CURRENT) ?: return
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             am.set(AlarmManager.RTC, System.currentTimeMillis() + delayMs, pi)
+        }
+
+        /** Cancels a pending restart timer (the app is already open). */
+        fun cancelRestart(ctx: Context) {
+            runCatching {
+                val pi = restartIntent(ctx, PendingIntent.FLAG_NO_CREATE) ?: return
+                (ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pi)
+                pi.cancel()
+            }
         }
     }
 }

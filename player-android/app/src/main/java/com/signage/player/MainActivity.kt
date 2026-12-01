@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SignageApp.cancelRestart(this) // we're open again: the backup restart timer isn't needed
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // It kept crashing: show what went wrong instead of closing again (the portal got a report too).
         Prefs(this).crashLoop?.let { showCrashScreen(it); return }
@@ -480,11 +481,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun restartApp() {
-        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        SignageApp.scheduleRestart(this, 1_500)
-        startActivity(intent)
-        finishAffinity()
-        exitProcess(0)
+        Restarter.restart(this)
     }
 
     // ---------- status overlay ----------
