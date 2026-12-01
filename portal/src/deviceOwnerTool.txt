@@ -1,0 +1,123 @@
+@echo off
+title Premier Signage - Make device owner
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$f='%~f0'; $s=[IO.File]::ReadAllText($f); iex $s.Substring($s.IndexOf('#'+'#PS'))"
+echo.
+pause
+exit /b
+##PS
+# Makes the Premier Signage player app this TV's "device owner", so the portal can restart the TV,
+# the player opens by itself and stays locked to the sign, and updates install with no prompt.
+# Uses Google's Android platform-tools (adb), downloaded once into %LOCALAPPDATA%\PremierSignage.
+$ErrorActionPreference = 'Continue'
+$DefaultIp = '__TV_IP__'
+$Admin = 'com.signage.player/.AdminReceiver'
+
+function Say($t, $c = 'White') { Write-Host $t -ForegroundColor $c }
+function Stop-Here($t) { Say ''; Say $t 'Red'; exit 1 }
+
+Say ''
+Say '=== Premier Signage: make the player app this TV''s device owner ===' 'Cyan'
+Say ''
+Say 'Before you start, on the TV:'
+Say ' 1. The Premier Signage app is installed and paired.'
+Say ' 2. Settings > Accounts: remove EVERY account (Google and others). Android refuses while any account is signed in.'
+Say ' 3. Developer options are on (Settings > Device Preferences > About > click Build 7 times),'
+Say '    and USB debugging / Network debugging is on in Developer options.'
+Say ' 4. This computer is on the same network (Wi-Fi) as the TV.'
+Say ''
+
+# 1. Google's adb tool
+$home2 = Join-Path $env:LOCALAPPDATA 'PremierSignage'
+$adb = Join-Path $home2 'platform-tools\adb.exe'
+if (-not (Test-Path $adb)) {
+  Say 'Downloading Google''s Android tools (about 15 MB, only the first time)...' 'Yellow'
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    New-Item -ItemType Directory -Force $home2 | Out-Null
+    $zip = Join-Path $env:TEMP 'premier-platform-tools.zip'
+    (New-Object Net.WebClient).DownloadFile('https://dl.google.com/android/repository/platform-tools-latest-windows.zip', $zip)
+    Expand-Archive -Path $zip -DestinationPath $home2 -Force
+    Remove-Item $zip -Force -ErrorAction SilentlyContinue
+  } catch { Stop-Here ('Could not download the Android tools: ' + $_.Exception.Message + '. Check the internet connection and run this again.') }
+  if (-not (Test-Path $adb)) { Stop-Here 'The Android tools did not unpack correctly. Run this again.' }
+}
+function Adb { (& $adb @args 2>&1 | ForEach-Object { "$_" }) -join "`n" }
+
+# 2. The TV's address
+$prompt = 'Type the TV''s address on your network (it''s on the screen''s page in the portal, e.g. 192.168.1.50)'
+if ($DefaultIp -match '^\d') { $prompt += ' or press Enter for ' + $DefaultIp }
+$ip = (Read-Host $prompt).Trim()
+if (-not $ip) { $ip = $DefaultIp }
+if ($ip -notmatch '^\d{1,3}(\.\d{1,3}){3}(:\d{2,5})?$') { Stop-Here 'That doesn''t look like an address such as 192.168.1.50.' }
+$target = if ($ip -match ':') { $ip } else { $ip + ':5555' }
+
+Adb start-server | Out-Null
+Say ''
+Say ('Connecting to ' + $target + '... if the TV asks "Allow debugging?", choose Always allow and press OK.') 'Yellow'
+$out = Adb connect $target
+if ($out -notmatch 'connected to') {
+  Say ('Could not reach the TV at ' + $target + ' (' + $out.Trim() + ').') 'Yellow'
+  Say ''
+  Say 'Newer TVs use "Wireless debugging" with a pairing code instead:'
+  Say ' On the TV: Settings > Developer options > Wireless debugging > turn it on > Pair device with pairing code.'
+  $pair = (Read-Host 'Type the address:port shown under the pairing code (or press Enter to stop)').Trim()
+  if (-not $pair) { Stop-Here 'Stopped. Check that the TV is on, on the same network, and has Network debugging on, then run this again.' }
+  $code = (Read-Host 'Type the 6-digit pairing code').Trim()
+  $p = Adb pair $pair $code
+  if ($p -notmatch 'Successfully paired') { Stop-Here ('Pairing did not work: ' + $p.Trim()) }
+  $target = (Read-Host 'Now type the address:port shown on the main Wireless debugging screen (IP address & Port)').Trim()
+  $out = Adb connect $target
+  if ($out -notmatch 'connected to') { Stop-Here ('Could not connect: ' + $out.Trim()) }
+}
+
+# 3. Wait for the TV to allow this computer
+$state = ''
+for ($i = 0; $i -lt 60; $i++) {
+  $state = (Adb -s $target get-state).Trim()
+  if ($state -eq 'device') { break }
+  if ($i -eq 2) { Say 'Waiting for you to press OK on the TV ("Allow debugging?")...' 'Yellow' }
+  Start-Sleep -Seconds 1
+}
+if ($state -ne 'device') { Stop-Here 'The TV did not allow this computer. Run this again and press OK (Always allow) on the TV.' }
+Say 'Connected.' 'Green'
+
+# 4. Checks
+if ((Adb -s $target shell pm list packages com.signage.player) -notmatch 'package:com\.signage\.player') {
+  Stop-Here 'The Premier Signage app is not installed on this TV. Install it first, then run this again.'
+}
+$owners = Adb -s $target shell dumpsys device_policy
+if ($owners -match '(?s)Device Owner:\s*admin=ComponentInfo\{com\.signage\.player/') {
+  Say ''
+  Say 'This TV is already set up: the player app is its device owner. Nothing to do.' 'Green'
+  Adb -s $target shell am start -n com.signage.player/.MainActivity | Out-Null
+  Adb disconnect $target | Out-Null
+  exit 0
+}
+
+# 5. Make it the device owner
+Say 'Setting the player app as device owner...' 'Yellow'
+$r = Adb -s $target shell dpm set-device-owner $Admin
+Say ''
+if ($r -match 'Success') {
+  Say 'Done! The player app is now this TV''s device owner.' 'Green'
+  Say 'In a minute the portal shows "Device owner: Yes" and a Restart TV button for this screen.'
+  Say 'You can now sign back in to accounts on the TV if you need them, and turn Developer options off.'
+  Adb -s $target shell am start -n com.signage.player/.MainActivity | Out-Null
+} elseif ($r -match '(?i)account') {
+  Say 'Not done: an account is still signed in on the TV.' 'Red'
+  Say 'On the TV: Settings > Accounts (or Accounts & sign-in) > remove every account, then run this again.'
+  Say 'If an account can''t be removed, the only way is a factory reset, skipping sign-in during setup.'
+} elseif ($r -match '(?i)user') {
+  Say 'Not done: the TV has more than one user or profile.' 'Red'
+  Say 'Remove the extra users/profiles on the TV (Settings > Accounts or Users), or factory-reset it, then run this again.'
+} elseif ($r -match '(?i)already') {
+  Say 'Not done: another app is already this TV''s device owner (or the TV was already set up).' 'Red'
+  Say ('Only a factory reset clears that. Details: ' + $r.Trim())
+} elseif ($r -match '(?i)unknown admin') {
+  Say 'Not done: this TV has an older Premier Signage app. Update the app, then run this again.' 'Red'
+} else {
+  Say 'Not done. This TV may not allow device owner (some brands block it).' 'Red'
+  Say ('What the TV said: ' + $r.Trim())
+  Say 'The player keeps working normally without it.'
+}
+Adb disconnect $target | Out-Null

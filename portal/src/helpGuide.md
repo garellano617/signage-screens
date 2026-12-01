@@ -132,9 +132,11 @@ Make the player the TV's **device owner** once, and the TV becomes a dedicated s
 - app updates install with no prompt; the screen stays on and there's no lock screen;
 - the screen's page gets **Restart TV** and **Remove device owner** buttons, and Device shows **Device owner: Yes**.
 
-**Setting it up (once per TV, needs a computer):**
+**Easiest way (Windows computer):** on the screen's page, next to **Device owner: No**, tap **Set it up (Windows tool)**. Run the downloaded file on a computer on the same Wi-Fi as the TV (Windows may ask "Do you want to run this file?": choose Run / More info → Run anyway). It downloads Google's Android tools the first time, asks for the TV's address (already filled in), and tells you if it worked or what to fix. Before running it, do steps 1 and 2 below on the TV.
+
+**Setting it up by hand (once per TV, needs a computer):**
 1. On the TV, sign out of / remove every Google (and other) account: Settings → Accounts. Android refuses device owner while any account is signed in. If that's not possible, factory-reset the TV and skip signing in.
-2. Turn on Developer options (Settings → Device Preferences → About → click **Build** 7 times), then turn on **USB debugging** / **Network debugging** in Developer options. Note the TV's IP address (it's on the screen's page too).
+2. Turn on Developer options (Settings → Device Preferences → About → click **Build** 7 times), then turn on **USB debugging** / **Network debugging** in Developer options. Note the TV's address (the screen's page shows it as **Address on its network**).
 3. Install the Premier Signage app and pair it as usual.
 4. On a computer with Android platform-tools (adb) installed, on the same network: `adb connect TV-IP-ADDRESS` (accept the prompt on the TV), then `adb shell dpm set-device-owner com.signage.player/.AdminReceiver`. It should answer "Success".
 5. Open the player again: within seconds it locks in. You can then sign back in to accounts if you need to, and turn Developer options off.

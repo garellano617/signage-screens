@@ -369,6 +369,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The TV's address on its local network (for the "Make device owner" tool), e.g. 192.168.1.50. */
+    private fun lanIp(): String = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<java.net.Inet4Address>()
+            .firstOrNull { it.isSiteLocalAddress }?.hostAddress
+    }.getOrNull().orEmpty()
+
     private fun statusJson(): JSONObject {
         val dm = resources.displayMetrics
         return JSONObject()
@@ -380,6 +389,7 @@ class MainActivity : ComponentActivity() {
             .put("resolution", "${dm.widthPixels}x${dm.heightPixels}")
             .put("quality", caps?.describe().orEmpty())
             .put("deviceOwner", DeviceOwner.describe(this, prefs.ownerKiosk))
+            .put("lanIp", lanIp())
             .put("timeZone", java.util.TimeZone.getDefault().let { tz -> tz.id + " (UTC" + (if (tz.getOffset(System.currentTimeMillis()) >= 0) "+" else "-") +
                 java.lang.String.format(java.util.Locale.US, "%02d:%02d", Math.abs(tz.getOffset(System.currentTimeMillis())) / 3_600_000, Math.abs(tz.getOffset(System.currentTimeMillis())) / 60_000 % 60) + ")" })
             .put("deviceTime", java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.US).format(java.util.Date()))

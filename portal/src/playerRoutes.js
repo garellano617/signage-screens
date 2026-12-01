@@ -80,6 +80,7 @@ router.post("/heartbeat", requirePlayer, (req, res) => {
     resolution: clip(b.resolution, 40),
     quality: clip(b.quality, 100),
     deviceOwner: clip(b.deviceOwner, 40),
+    lanIp: /^\d{1,3}(\.\d{1,3}){3}$/.test(String(b.lanIp || "")) ? String(b.lanIp) : "",
     timeZone: clip(b.timeZone, 80),
     deviceTime: clip(b.deviceTime, 40),
     androidVersion: clip(b.androidVersion, 40),

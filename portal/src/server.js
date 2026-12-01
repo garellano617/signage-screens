@@ -84,6 +84,15 @@ function createApp() {
     res.download(a.path, "PremierSignage.apk");
   });
 
+  // Windows helper that makes the player the TV's device owner (adb). ?ip= pre-fills the TV's local address.
+  app.get("/download/make-device-owner.cmd", (req, res) => {
+    const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(String(req.query.ip || "")) ? String(req.query.ip) : "";
+    const tpl = fs.readFileSync(path.join(__dirname, "deviceOwnerTool.txt"), "utf8").replace(/\r?\n/g, "\r\n");
+    res.set("Content-Type", "application/octet-stream");
+    res.attachment("Make-device-owner.cmd");
+    res.send(tpl.replace("__TV_IP__", ip));
+  });
+
   // Screenshots: logged-in users only, and a customer's users only see their own screens.
   app.get("/screenshots/:file", auth.requireUser, (req, res) => {
     const m = /^screen-(\d+)-\d+\.(jpg|png)$/.exec(req.params.file);

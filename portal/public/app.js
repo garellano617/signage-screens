@@ -911,12 +911,22 @@ async function renderScreens(main) {
   }, 15000);
 }
 
+function ownerCell(s) {
+  const st = s.status || {};
+  if (!st.deviceOwner) return "—";
+  if (st.deviceOwner !== "no") return st.deviceOwner.replace(/^yes/, "Yes");
+  if (/^amazon/i.test(s.model || "")) return "No (Amazon Fire TV doesn't allow it)";
+  return h("span", {}, "No · ",
+    h("a", { href: "/download/make-device-owner.cmd" + (st.lanIp ? "?ip=" + encodeURIComponent(st.lanIp) : ""), download: "" }, "Set it up (Windows tool)"),
+    h("div", { class: "small muted" }, "Lets you restart the TV from here and keeps it locked to the sign. Run the tool on a computer on the same Wi-Fi as the TV. Steps: Help → Device owner."));
+}
+
 function deviceRows(s) {
   const st = s.status || {};
   return [
     ["Status", statusPill(s)], ["Last seen", ago(s.lastSeen)], 
-    ["Device", s.model || "—"], ["Android", st.androidVersion || "—"], ["App version", s.appVersion || "—"], ["Picture quality", st.quality || "—"], ["Device owner", !st.deviceOwner ? "—" : st.deviceOwner === "no" ? "No (optional: see Help → Device owner)" : st.deviceOwner.replace(/^yes/, "Yes")], ["Time zone (clock)", st.timeZone ? st.timeZone + (st.deviceTime ? " · it was " + st.deviceTime + " on the TV at its last check-in" : "") : "—"], ["Resolution", st.resolution || "—"],
-    ["IP address", s.ip || "—"], ["Offline cache", st.cacheBytes ? bytes(st.cacheBytes) : "—"], ["Free storage", st.freeBytes ? bytes(st.freeBytes) : "—"],
+    ["Device", s.model || "—"], ["Android", st.androidVersion || "—"], ["App version", s.appVersion || "—"], ["Picture quality", st.quality || "—"], ["Device owner", ownerCell(s)], ["Time zone (clock)", st.timeZone ? st.timeZone + (st.deviceTime ? " · it was " + st.deviceTime + " on the TV at its last check-in" : "") : "—"], ["Resolution", st.resolution || "—"],
+    ["Address on its network", st.lanIp || "—"], ["Internet address", s.ip || "—"], ["Offline cache", st.cacheBytes ? bytes(st.cacheBytes) : "—"], ["Free storage", st.freeBytes ? bytes(st.freeBytes) : "—"],
     ["Uptime", st.uptimeSec ? dur(Math.round(st.uptimeSec)) : "—"], ["App updates", st.update || "—"], ["Last error", st.error || "—"]
   ].flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]);
 }
