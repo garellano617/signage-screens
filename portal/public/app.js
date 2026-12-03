@@ -516,7 +516,9 @@ function renderLogin() {
     h("p", { class: "small", style: "margin:-.4rem 0 .8rem;text-align:right" }, h("a", { href: "#/forgot", onclick: e => { e.preventDefault(); location.hash = "#/forgot"; renderForgot(); } }, "Forgot password?")),
     err, btn,
     h("p", { class: "small muted signup-link", style: "text-align:center", hidden: true }, "New here? ", h("a", { href: "#/signup", onclick: e => { e.preventDefault(); location.hash = "#/signup"; renderSignup(); } }, "Create an account")));
-  api("GET", "/auth/signup").then(r => { if (r && r.open) form.querySelector(".signup-link").hidden = false; }).catch(() => {});
+  // Opened from a TV's pairing QR code: sign-in only (app stores such as Amazon's require no sign-up from the device).
+  if (!location.hash.startsWith("#/pair/"))
+    api("GET", "/auth/signup").then(r => { if (r && r.open) form.querySelector(".signup-link").hidden = false; }).catch(() => {});
   form.addEventListener("submit", async e => {
     e.preventDefault(); err.textContent = ""; btn.disabled = true;
     const f = new FormData(form);
