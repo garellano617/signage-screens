@@ -1615,3 +1615,44 @@ test("two-step login for client accounts: code by email, wrong codes, remember t
     cookie = saved.cookie; scopeId = saved.scopeId;
   }
 });
+
+test("staff admins move a screen to another client; nobody else can", async () => {
+  cookie = ""; scopeId = null;
+  await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
+  const From = (await call("POST", "/api/customers", { name: "Move From Cafe" })).body;
+  const To = (await call("POST", "/api/customers", { name: "Move To Bakery", screenLimit: 1 })).body;
+  const Full = (await call("POST", "/api/customers", { name: "Full Shop", screenLimit: 0 })).body;
+  scopeId = From.id;
+  const pl = (await call("POST", "/api/playlists", { name: "From menu" })).body;
+  assert.equal((await call("POST", "/api/users", { email: "owner@movefrom.test", password: "from-pass-123", role: "admin" })).status, 201);
+  const scr = (await call("POST", "/api/screens/plan", { name: "Counter TV", playlistId: pl.id })).body;
+  await call("PUT", "/api/screens/" + scr.id + "/layers", { text: { enabled: true, blocks: [{ kind: "text", text: "Old client" }] } });
+  scopeId = null;
+
+  assert.equal((await call("POST", "/api/screens/" + scr.id + "/move", { customerId: From.id })).status, 400, "same client");
+  assert.equal((await call("POST", "/api/screens/" + scr.id + "/move", { customerId: Full.id })).status, 400, "screen limit");
+  assert.equal((await call("POST", "/api/screens/" + scr.id + "/move", {})).status, 400, "needs a client");
+
+  // A staff editor can't.
+  assert.equal((await call("POST", "/api/users", { email: "ed-move@test.local", password: "editor-pass-1", role: "editor" })).status, 201);
+  const adminCookie = cookie; cookie = "";
+  await call("POST", "/api/auth/login", { email: "ed-move@test.local", password: "editor-pass-1" });
+  assert.equal((await call("POST", "/api/screens/" + scr.id + "/move", { customerId: To.id })).status, 403);
+  // A client's own admin can't.
+  cookie = "";
+  await call("POST", "/api/auth/login", { email: "owner@movefrom.test", password: "from-pass-123" });
+  assert.equal((await call("POST", "/api/screens/" + scr.id + "/move", { customerId: To.id })).status, 403);
+
+  cookie = adminCookie;
+  const mv = await call("POST", "/api/screens/" + scr.id + "/move", { customerId: To.id });
+  assert.equal(mv.status, 200, JSON.stringify(mv.body));
+  assert.equal(mv.body.customerId, To.id);
+  scopeId = To.id;
+  const s = (await call("GET", "/api/screens/" + scr.id)).body;
+  assert.equal(s.name, "Counter TV");
+  assert.equal(s.playlistId, null);
+  assert.ok(!JSON.stringify(s.layers || {}).includes("Old client"), "old design cleared");
+  scopeId = From.id;
+  assert.equal((await call("GET", "/api/screens/" + scr.id)).status, 404, "gone from the old client");
+  scopeId = null;
+});

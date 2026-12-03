@@ -921,6 +921,24 @@ function ownerCell(s) {
     h("div", { class: "small muted" }, "Lets you restart the TV from here and keeps it locked to the sign. Run the tool on a computer on the same Wi-Fi as the TV. Steps: Help → Device owner."));
 }
 
+/** Staff admins: give this screen (and its TV) to another client. */
+async function moveScreenDialog(s) {
+  const others = (state.customers || []).filter(c => c.id !== s.customerId);
+  if (!others.length) return toast("There's no other client to move it to.");
+  const sel = h("select", { name: "to", required: true }, h("option", { value: "" }, "— Choose a client —"),
+    others.map(c => h("option", { value: c.id }, c.name)));
+  const r = await dialog("Move “" + s.name + "” to another client", h("div", {},
+    field("Move to", sel),
+    h("p", { class: "small muted" }, "The TV stays connected and keeps its name. Its design, playlist, schedule, channel and video wall place are cleared, because they belong to the current client. The new client designs what it shows.")),
+    { submit: "Move screen", onSubmit: async fd => {
+      if (!fd.get("to")) throw new Error("Choose a client.");
+      return api("POST", "/screens/" + s.id + "/move", { customerId: Number(fd.get("to")) }, { "X-Customer-Id": "" });
+    } });
+  if (!r) return;
+  toast("Moved to " + ((others.find(c => c.id === r.customerId) || {}).name || "the other client") + ".");
+  location.hash = "#/c/" + r.customerId + "/screens/" + s.id;
+}
+
 function deviceRows(s) {
   const st = s.status || {};
   return [
@@ -1000,6 +1018,7 @@ async function renderScreen(main, id) {
     pageHead(s.name, [clientName(), s.location].filter(Boolean).join(" · "),
       s.wallId ? null : h("a", { class: "btn primary", href: base() + (s.channelId ? "/channels/" + s.channelId + "/layers" : "/screens/" + id + "/layers") }, s.channelId ? "🎨 Design (channel)" : "🎨 Design this screen"),
       s.planned ? h("button", { class: "primary", onclick: () => connectTvDialog(s) }, "Connect TV") : null,
+      isStaff() && isAdmin() ? h("button", { onclick: () => moveScreenDialog(s) }, "↔ Move to another client") : null,
       h("button", { class: "danger", onclick: async () => {
         if (!await confirmDlg("Remove this screen?", s.planned ? "Its design will be deleted." : "The TV will go back to showing a pairing code. You can pair it again later.", "Remove")) return;
         try { await api("DELETE", "/screens/" + id); toast("Screen removed."); go("/screens"); } catch (e) { fail(e); }

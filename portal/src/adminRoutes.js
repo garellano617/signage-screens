@@ -775,6 +775,28 @@ router.post("/screens/bulk-assign", (req, res) => {
   res.json({ ok: true, updated: screens.length });
 });
 
+/**
+ * Staff admins only: move a screen (and its TV) to another client. The TV stays connected. Everything that
+ * belonged to the old client is cleared: its playlist, schedule, channel, video wall place, design and screenshot.
+ */
+router.post("/screens/:id/move", auth.requireStaff, auth.requireAdmin, (req, res) => {
+  const s = loadScreen({ cid: null }, intId(req.params.id));
+  const to = intId(req.body.customerId);
+  if (!to) throw bad("Choose the client to move it to.");
+  loadCustomer(to);
+  if (to === s.customer_id) throw bad("The screen already belongs to that client.");
+  checkScreenLimit(to);
+  tx(() => {
+    run(`UPDATE screens SET customer_id = ?, playlist_id = NULL, channel_id = NULL, wall_id = NULL, wall_col = NULL, wall_row = NULL,
+      layers_json = NULL, screenshot_file = NULL, screenshot_at = NULL WHERE id = ?`, to, s.id);
+    run("DELETE FROM schedules WHERE screen_id = ?", s.id);
+    if (!s.planned && !get("SELECT id FROM commands WHERE screen_id = ? AND type = 'reload' AND delivered_at IS NULL", s.id))
+      run("INSERT INTO commands (screen_id, type, created_at) VALUES (?, 'reload', ?)", s.id, now());
+  });
+  if (s.screenshot_file) fs.rm(path.join(DATA_DIR, "screenshots", s.screenshot_file), { force: true }, () => {});
+  res.json(screenSummary(loadScreen({ cid: null }, s.id)));
+});
+
 router.delete("/screens/:id", (req, res) => {
   const s = loadScreen(req, intId(req.params.id));
   run("DELETE FROM screens WHERE id = ?", s.id);
