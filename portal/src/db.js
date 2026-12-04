@@ -199,6 +199,10 @@ fs.mkdirSync(path.join(DATA_DIR, "branding"), { recursive: true });
 // Link to the client's record in the Premier Signage Billing app.
 if (!hasColumn("customers", "billing_client_id")) db.exec("ALTER TABLE customers ADD COLUMN billing_client_id TEXT");
 // Signed up on their own (sign-up page): they choose screens and set up payment themselves on the billing app.
+// Same client details as the billing app: business type, language, cell for texts (and consent), address.
+for (const [col, type] of [["biz_type", "TEXT NOT NULL DEFAULT 'restaurant'"], ["lang", "TEXT NOT NULL DEFAULT 'en'"], ["cell", "TEXT NOT NULL DEFAULT ''"],
+  ["sms_ok", "INTEGER NOT NULL DEFAULT 0"], ["address", "TEXT NOT NULL DEFAULT ''"]])
+  if (!hasColumn("customers", col)) db.exec(`ALTER TABLE customers ADD COLUMN ${col} ${type}`);
 if (!hasColumn("customers", "self_signup")) db.exec("ALTER TABLE customers ADD COLUMN self_signup INTEGER NOT NULL DEFAULT 0");
 // Two-step login (client accounts): cell number and how codes are sent; codes; remembered devices.
 for (const [col, type] of [["cell", "TEXT NOT NULL DEFAULT ''"], ["code_via", "TEXT NOT NULL DEFAULT 'email'"]])

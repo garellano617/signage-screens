@@ -6,6 +6,11 @@ const express = require("express");
 const multer = require("multer");
 const { all, get, run, tx, now, DATA_DIR } = require("./db");
 const auth = require("./auth");
+const { createPlaces, PlacesError } = require("./places");
+const { createAddressLookup } = require("./address");
+const places = createPlaces({ apiKey: process.env.GOOGLE_PLACES_API_KEY || "" });
+const addressLookup = createAddressLookup({ log: { warn: () => {} } });
+const BIZ_TYPES = ["restaurant", "grocery", "office"];
 const { isOnline, wallEffects } = require("./playerConfig");
 const { sanitizeLayers, parseLayers, withImages } = require("./layers");
 const widgets = require("./widgets");
@@ -252,6 +257,7 @@ function customerOut(c) {
   const screens = all("SELECT last_seen FROM screens WHERE customer_id = ? AND paired_at IS NOT NULL", c.id);
   return {
     id: c.id, name: c.name, contactName: c.contact_name, email: c.email, phone: c.phone, notes: c.notes,
+    type: c.biz_type || "restaurant", lang: c.lang || "en", cell: c.cell || "", smsOk: !!c.sms_ok, address: c.address || "",
     screenLimit: c.screen_limit, active: !!c.active, createdAt: c.created_at, billingClientId: c.billing_client_id || null,
     screens: screens.length, online: screens.filter(isOnline).length,
     users: get("SELECT COUNT(*) n FROM users WHERE customer_id = ?", c.id).n,
@@ -265,6 +271,11 @@ function customerFields(b, old) {
     contact_name: b.contactName !== undefined ? str(b.contactName, 120, "Contact") : old.contact_name,
     email: b.email !== undefined ? str(b.email, 200, "Email") : old.email,
     phone: b.phone !== undefined ? str(b.phone, 40, "Phone") : old.phone,
+    biz_type: b.type !== undefined ? (BIZ_TYPES.includes(b.type) ? b.type : "restaurant") : (old.biz_type || "restaurant"),
+    lang: b.lang !== undefined ? (["en", "es", "pt"].includes(b.lang) ? b.lang : "en") : (old.lang || "en"),
+    cell: b.cell !== undefined ? str(b.cell, 40, "Cell") : (old.cell || ""),
+    sms_ok: b.smsOk !== undefined ? (b.smsOk === true || b.smsOk === "on" ? 1 : 0) : (old.sms_ok || 0),
+    address: b.address !== undefined ? str(b.address, 300, "Address") : (old.address || ""),
     notes: b.notes !== undefined ? str(b.notes, 2000, "Notes") : old.notes,
     screen_limit: b.screenLimit !== undefined ? (b.screenLimit === "" || b.screenLimit === null ? null : Number(b.screenLimit)) : old.screen_limit,
     active: b.active !== undefined ? (b.active ? 1 : 0) : old.active
@@ -288,8 +299,9 @@ router.get("/customers", auth.requireStaff, async (req, res) => {
 
 router.post("/customers", auth.requireStaff, auth.requireAdmin, async (req, res) => {
   const f = customerFields(req.body, { contact_name: "", email: "", phone: "", notes: "", screen_limit: null, active: 1 });
-  const r = run("INSERT INTO customers (name, contact_name, email, phone, notes, screen_limit, active, created_at) VALUES (?,?,?,?,?,?,?,?)",
-    f.name, f.contact_name, f.email, f.phone, f.notes, f.screen_limit, f.active, now());
+  const r = run(`INSERT INTO customers (name, contact_name, email, phone, notes, screen_limit, active, created_at, biz_type, lang, cell, sms_ok, address)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, f.name, f.contact_name, f.email, f.phone, f.notes, f.screen_limit, f.active, now(),
+    f.biz_type, f.lang, f.cell, f.sms_ok, f.address);
   const c = get("SELECT * FROM customers WHERE id = ?", r.lastInsertRowid);
   // Also add them to the billing app (awaiting setup), unless your team unticked it.
   let billingNote = null;
@@ -298,6 +310,14 @@ router.post("/customers", auth.requireStaff, auth.requireAdmin, async (req, res)
     catch (e) { billingNote = "Added here, but not in billing: " + e.message; }
   }
   res.status(201).json(Object.assign(customerOut(loadCustomer(c.id)), { billingNote }));
+});
+
+// Filling in a new client: business lookup (Google, only when "Find online" is tapped) and address suggestions (free).
+router.get("/lookup/config", auth.requireStaff, (req, res) => res.json({ places: places.configured }));
+router.get("/lookup/address", auth.requireStaff, async (req, res) => res.json({ items: await addressLookup.suggest(req.query.q) }));
+router.get("/lookup/business", auth.requireStaff, auth.requireAdmin, async (req, res) => {
+  try { res.json({ items: await places.search(req.query.q) }); }
+  catch (e) { if (e instanceof PlacesError) throw bad(e.message); throw e; }
 });
 
 /** Add an existing client to the billing app (and link them). */
@@ -331,8 +351,8 @@ function loadCustomer(id) {
 router.patch("/customers/:id", auth.requireStaff, auth.requireAdmin, (req, res) => {
   const c = loadCustomer(intId(req.params.id));
   const f = customerFields(req.body, c);
-  run("UPDATE customers SET name=?, contact_name=?, email=?, phone=?, notes=?, screen_limit=?, active=? WHERE id=?",
-    f.name, f.contact_name, f.email, f.phone, f.notes, f.screen_limit, f.active, c.id);
+  run("UPDATE customers SET name=?, contact_name=?, email=?, phone=?, notes=?, screen_limit=?, active=?, biz_type=?, lang=?, cell=?, sms_ok=?, address=? WHERE id=?",
+    f.name, f.contact_name, f.email, f.phone, f.notes, f.screen_limit, f.active, f.biz_type, f.lang, f.cell, f.sms_ok, f.address, c.id);
   if (!f.active) run("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE customer_id = ?)", c.id);
   res.json(customerOut(loadCustomer(c.id)));
 });

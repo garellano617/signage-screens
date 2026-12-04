@@ -1504,11 +1504,14 @@ test("billing link: clients match and are created both ways, one-tap billing for
     const pre = (await call("POST", "/api/customers", { name: "Mail Match Inc", email: "owner@mailmatch.test" })).body;
     process.env.BILLING_URL = "http://127.0.0.1:" + fake.address().port; process.env.BILLING_KEY = KEY; billingLink.resetCache();
     // New client here -> billing record (keeps the screens your team set).
-    const made = await call("POST", "/api/customers", { name: "Staff Added Grill", screenLimit: 3 });
+    const made = await call("POST", "/api/customers", { name: "Staff Added Grill", screenLimit: 3, type: "grocery", lang: "pt", cell: "(617) 555-0101", smsOk: true, address: "1 Main St, Boston, MA 02129" });
     assert.equal(made.status, 201);
     assert.equal(made.body.billingClientId, "sg-" + made.body.id);
     const sent = JSON.parse(calls.find(c => c[0] === "/api/integration/self-signup")[1]);
     assert.equal(sent.selfServe, false); assert.equal(sent.screens, 3);
+    assert.equal(sent.type, "grocery"); assert.equal(sent.lang, "pt"); assert.equal(sent.cell, "(617) 555-0101");
+    assert.equal(sent.smsOk, true); assert.equal(sent.address, "1 Main St, Boston, MA 02129");
+    assert.equal(made.body.type, "grocery"); assert.equal(made.body.address, "1 Main St, Boston, MA 02129");
     // Untick "also add to billing": not added.
     const noBill = await call("POST", "/api/customers", { name: "Cash Only Corner", billing: false });
     assert.equal(noBill.body.billingClientId, null);
@@ -1655,4 +1658,23 @@ test("staff admins move a screen to another client; nobody else can", async () =
   scopeId = From.id;
   assert.equal((await call("GET", "/api/screens/" + scr.id)).status, 404, "gone from the old client");
   scopeId = null;
+});
+
+test("client details like billing: type, language, cell + consent, address; lookups are staff only", async () => {
+  cookie = ""; scopeId = null;
+  await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
+  const c = (await call("POST", "/api/customers", { name: "Detail Diner", type: "office", lang: "es", cell: "555-1", smsOk: true, address: "2 Elm St", billing: false })).body;
+  assert.deepEqual([c.type, c.lang, c.cell, c.smsOk, c.address], ["office", "es", "555-1", true, "2 Elm St"]);
+  const e = (await call("PATCH", "/api/customers/" + c.id, { type: "nonsense", smsOk: false, lang: "xx" })).body;
+  assert.deepEqual([e.type, e.lang, e.smsOk, e.cell], ["restaurant", "en", false, "555-1"]);
+  assert.deepEqual((await call("GET", "/api/lookup/config")).body, { places: false });
+  assert.equal((await call("GET", "/api/lookup/business?q=Detail%20Diner")).status, 400, "no Google key: a plain message");
+  assert.equal((await call("GET", "/api/lookup/address?q=ab")).body.items.length, 0, "too short: no lookup");
+  // Client logins can't use the lookups.
+  scopeId = c.id;
+  assert.equal((await call("POST", "/api/users", { email: "own@detail.test", password: "detail-pass-1", role: "admin" })).status, 201);
+  const keep = cookie; cookie = ""; scopeId = null;
+  await call("POST", "/api/auth/login", { email: "own@detail.test", password: "detail-pass-1" });
+  assert.equal((await call("GET", "/api/lookup/config")).status, 403);
+  cookie = keep;
 });

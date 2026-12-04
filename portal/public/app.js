@@ -689,20 +689,87 @@ async function renderOverview(main) {
 }
 
 // ---------- your team: clients ----------
+/** Suggestions under an input: fetch(q) -> [{label, ...}], pick(item). Keyboard and tap friendly. */
+function suggestList(input, fetchItems, pick, { minLen = 4, delay = 300 } = {}) {
+  const list = h("div", { class: "addrlist", role: "listbox", hidden: true });
+  let timer = 0, seq = 0;
+  const close = () => { list.hidden = true; list.replaceChildren(); };
+  const show = items => {
+    if (!items.length) return close();
+    list.replaceChildren(...items.map(it => h("button", { type: "button", class: "addropt", onmousedown: e => e.preventDefault(),
+      onclick: () => { pick(it); close(); } }, it.label)));
+    list.hidden = false;
+  };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < minLen) return close();
+    const my = ++seq;
+    timer = setTimeout(async () => { try { const items = await fetchItems(q); if (my === seq) show(items); } catch (_) { close(); } }, delay);
+  });
+  input.addEventListener("blur", () => setTimeout(close, 150));
+  input.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+  return { list, show, close };
+}
+
 async function clientDialog(c) {
+  const v = (k, d = "") => c && c[k] !== undefined && c[k] !== null ? c[k] : d;
+  const inp = {
+    name: h("input", { name: "name", required: true, maxlength: 120, value: v("name"), placeholder: "e.g. Rosa's Taqueria Lowell" }),
+    type: h("select", { name: "type" }, [["restaurant", "Restaurant"], ["grocery", "Grocery store"], ["office", "Office"]]
+      .map(([k, l]) => h("option", { value: k, selected: v("type", "restaurant") === k }, l))),
+    lang: h("select", { name: "lang" }, [["en", "English"], ["es", "Español"], ["pt", "Português (Brasil)"]]
+      .map(([k, l]) => h("option", { value: k, selected: v("lang", "en") === k }, l))),
+    contactName: h("input", { name: "contactName", maxlength: 120, value: v("contactName") }),
+    cell: h("input", { name: "cell", type: "tel", maxlength: 40, value: v("cell"), placeholder: "(555) 123-4567" }),
+    phone: h("input", { name: "phone", type: "tel", maxlength: 40, value: v("phone") }),
+    email: h("input", { name: "email", type: "email", maxlength: 200, value: v("email") }),
+    address: h("input", { name: "address", maxlength: 300, autocomplete: "off", value: v("address"), placeholder: "Start typing, then pick from the list" }),
+    screenLimit: h("input", { name: "screenLimit", type: "number", min: 0, max: 10000, value: c && c.screenLimit !== null ? c.screenLimit : "" }),
+    smsOk: h("input", { type: "checkbox", name: "smsOk", checked: !!v("smsOk", false) })
+  };
+  // Address suggestions while typing (free map search).
+  const addr = suggestList(inp.address, async q => (await api("GET", "/lookup/address?q=" + encodeURIComponent(q), undefined, { "X-Customer-Id": "" })).items,
+    it => { inp.address.value = it.label; });
+  // "Find online": business name, address and phone from Google (only when tapped).
+  const findList = h("div", { class: "addrlist", hidden: true });
+  const findMsg = h("div", { class: "small muted", hidden: true });
+  const findBtn = h("button", { type: "button", hidden: true, onclick: async () => {
+    const q = inp.name.value.trim();
+    findMsg.hidden = true; findList.hidden = true;
+    if (q.length < 3) { findMsg.textContent = "Type the business name first (add the town for better matches)."; findMsg.hidden = false; return; }
+    findBtn.disabled = true; findBtn.textContent = "Searching…";
+    try {
+      const { items } = await api("GET", "/lookup/business?q=" + encodeURIComponent(q), undefined, { "X-Customer-Id": "" });
+      if (!items.length) { findMsg.textContent = "No match found. Fill it in by hand."; findMsg.hidden = false; return; }
+      findList.replaceChildren(...items.map(it => h("button", { type: "button", class: "addropt", onclick: () => {
+        inp.name.value = it.name; if (it.address) inp.address.value = it.address; if (it.phone) inp.phone.value = it.phone;
+        findList.hidden = true; toast("Filled in from Google. Check it before saving.");
+      } }, h("b", {}, it.name + (it.closed ? " (closed)" : "")), h("div", { class: "small muted" }, [it.address, it.phone].filter(Boolean).join(" · ")))));
+      findList.hidden = false;
+    } catch (e) { findMsg.textContent = e.message; findMsg.hidden = false; }
+    finally { findBtn.disabled = false; findBtn.textContent = "Find online"; }
+  } }, "Find online");
+  const findHint = h("div", { class: "small muted", hidden: true }, "Type the name (add the town for better matches), then tap Find online to fill in the correct name, address and phone.");
+  if (isAdmin()) api("GET", "/lookup/config", undefined, { "X-Customer-Id": "" }).then(x => { if (x && x.places) { findBtn.hidden = false; findHint.hidden = false; } }).catch(() => {});
+
   const r = await dialog(c ? "Edit " + c.name : "New client", h("div", {},
-    field("Business name", h("input", { name: "name", required: true, maxlength: 120, value: c ? c.name : "", placeholder: "e.g. Wendy's Tacos" })),
-    h("div", { class: "row" },
-      field("Contact person", h("input", { name: "contactName", maxlength: 120, value: c ? c.contactName : "" })),
-      field("Phone", h("input", { name: "phone", type: "tel", maxlength: 40, value: c ? c.phone : "" }))),
-    field("Email", h("input", { name: "email", type: "email", maxlength: 200, value: c ? c.email : "" })),
-    field("Screen limit (empty = no limit)", h("input", { name: "screenLimit", type: "number", min: 0, max: 10000, value: c && c.screenLimit !== null ? c.screenLimit : "" })),
-    c ? h("label", { style: "display:flex;gap:.5rem;align-items:center;font-weight:400;margin-bottom:.9rem" },
+    h("div", { class: "field" }, h("label", {}, "Business name"), h("div", { class: "findrow" }, inp.name, findBtn), findHint, findMsg, findList),
+    h("div", { class: "row" }, field("Business type", inp.type), field("Language", inp.lang)),
+    h("h3", { class: "form-sub" }, "Contact"),
+    h("div", { class: "row" }, field("Contact person", inp.contactName), field("Cell phone for texts", inp.cell)),
+    h("div", { class: "row" }, field("Store phone", inp.phone), field("Email", inp.email)),
+    h("div", { class: "field addrfield" }, h("label", {}, "Address"), inp.address, addr.list),
+    h("label", { class: "check-row" }, inp.smsOk, "Agreed to receive texts at this cell number (setup links, billing reminders)"),
+    h("h3", { class: "form-sub" }, "Screens"),
+    field("Number of screens (how many TVs they can connect; empty = no limit)", inp.screenLimit),
+    c ? h("label", { class: "check-row" },
       h("input", { type: "checkbox", name: "active", checked: c.active }), "Active (unticked = paused: their logins stop working, TVs keep playing)") : null,
-    field("Notes", h("textarea", { name: "notes", rows: 2, maxlength: 2000 }, c ? c.notes : "")),
+    field("Notes", h("textarea", { name: "notes", rows: 2, maxlength: 2000 }, v("notes"))),
     c ? null : h("label", { class: "check-row" }, h("input", { type: "checkbox", name: "billing", checked: true }), "Also add them to billing (awaiting setup), when the billing app is connected")),
   { submit: c ? "Save" : "Add client", onSubmit: f => {
     const b = Object.fromEntries(f);
+    b.smsOk = f.get("smsOk") === "on";
     if (c) b.active = f.get("active") === "on";
     else b.billing = f.get("billing") === "on";
     return c ? api("PATCH", "/customers/" + c.id, b, { "X-Customer-Id": "" }) : api("POST", "/customers", b, { "X-Customer-Id": "" });

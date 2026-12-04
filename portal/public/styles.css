@@ -554,3 +554,15 @@ dialog:has(.widget-dialog) { width: min(920px, calc(100vw - 32px)); }
 .hol-bar[hidden] { display: none; }
 .hol-bar button { margin-left: auto; }
 .ed-preview .ed-hol-hidden { visibility: hidden !important; }
+
+/* Client form: Find online + address suggestions */
+.findrow { display: flex; gap: .5rem; }
+.findrow input { flex: 1; min-width: 0; }
+.addrfield { position: relative; }
+.addrlist { border: 1px solid var(--border); border-radius: 8px; margin-top: .3rem; overflow: hidden; background: var(--surface); }
+.addrlist[hidden] { display: none; }
+.addrlist .addropt { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; border-bottom: 1px solid var(--border); background: transparent; padding: .55rem .7rem; font-weight: 400; white-space: normal; }
+.addrlist .addropt:last-child { border-bottom: 0; }
+.addrlist .addropt:hover, .addrlist .addropt:focus { background: rgba(37, 99, 235, .08); }
+h3.form-sub { font-size: .95rem; margin: 1rem 0 .5rem; }
+.findrow button[hidden] { display: none; }

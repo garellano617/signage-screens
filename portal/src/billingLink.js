@@ -79,6 +79,7 @@ async function post(path, body, fetchImpl = globalThis.fetch) {
 /** A billing record for a client your team added here (keeps the screens and plan you set in billing). */
 async function addClient(c) {
   const j = await post("/self-signup", { signageId: c.id, name: c.name, contactName: c.contact_name, email: c.email, phone: c.phone,
+    type: c.biz_type || "restaurant", lang: c.lang || "en", cell: c.cell || "", smsOk: !!c.sms_ok, address: c.address || "",
     selfServe: false, screens: c.screen_limit || 1 });
   resetCache();
   return j;
