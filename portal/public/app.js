@@ -310,7 +310,7 @@ function shell(section, inClient) {
   }
   const nav = h("nav", { class: "nav" + (inClient && isStaff() ? " in-client" : "") },
     brandMark(), links,
-    h("div", { class: "spacer" }), I18N.switcher(), h("div", { class: "who" }, state.user.email));
+    h("div", { class: "spacer" }), Tips.toggle(), I18N.switcher(), h("div", { class: "who" }, state.user.email));
   const main = h("main", {});
   app().replaceChildren(h("div", { class: "layout" }, nav, main));
   return main;

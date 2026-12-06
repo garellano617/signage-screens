@@ -111,5 +111,14 @@
     return box;
   }
 
-  window.I18N = { lang: function () { return lang; }, t: t, switcher: switcher };
+  /** The English text a translated piece of page text came from (for the help bubbles). */
+  var rev = null;
+  function en(s) {
+    if (lang === "en" || !s) return s;
+    if (!rev) { rev = {}; Object.keys(exact).forEach(function (k) { var v = String(exact[k]).trim(); if (!(v in rev)) rev[v] = k.trim(); }); }
+    var c = String(s).trim();
+    return Object.prototype.hasOwnProperty.call(rev, c) ? rev[c] : s;
+  }
+
+  window.I18N = { lang: function () { return lang; }, t: t, en: en, switcher: switcher };
 })();
