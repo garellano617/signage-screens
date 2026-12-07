@@ -49,7 +49,7 @@ router.post("/auth/login", async (req, res) => {
   failures.delete(key);
   if (user.customer_id && !user.customer_active) throw new HttpError(403, "This account is paused. Please contact your provider.");
   // Client accounts: a code by email or text too, unless this device is remembered.
-  if (user.customer_id && twostep.methodFor(user, mailer) && !twostep.trusted(req, user)) {
+  if (user.customer_id && !user.skip_code && twostep.methodFor(user, mailer) && !twostep.trusted(req, user)) {
     const r = await twostep.start(req, res, user, mailer, require("./branding").branding().name);
     return res.json({ needCode: true, via: r.via, sentTo: r.sentTo });
   }
@@ -377,8 +377,8 @@ router.delete("/customers/:id", auth.requireStaff, auth.requireAdmin, (req, res)
 // ---------- users ----------
 // Staff admins manage staff (switcher on "All customers") or a customer's users (customer picked).
 // A customer's admin manages only their own customer's users.
-const userCols = "u.id, u.email, u.name, u.role, u.customer_id, u.created_at, c.name AS customer_name";
-const userOut = u => ({ ...auth.publicUser(u), createdAt: u.created_at });
+const userCols = "u.id, u.email, u.name, u.role, u.customer_id, u.created_at, u.skip_code, c.name AS customer_name";
+const userOut = u => ({ ...auth.publicUser(u), createdAt: u.created_at, skipCode: !!u.skip_code });
 const userQuery = `SELECT ${userCols} FROM users u LEFT JOIN customers c ON c.id = u.customer_id`;
 
 function loadManagedUser(req, id) {
@@ -410,6 +410,8 @@ router.patch("/users/:id", auth.requireAdmin, (req, res) => {
   const u = loadManagedUser(req, intId(req.params.id));
   tx(() => {
     if (req.body.name !== undefined) run("UPDATE users SET name = ? WHERE id = ?", str(req.body.name, 100, "Name"), u.id);
+    // Only your team's admins can turn the login code off, and only for a client's login.
+    if (req.body.skipCode !== undefined && req.isStaff && u.customer_id) run("UPDATE users SET skip_code = ? WHERE id = ?", req.body.skipCode ? 1 : 0, u.id);
     if (req.body.role !== undefined) {
       const role = req.body.role === "admin" ? "admin" : "editor";
       if (u.role === "admin" && role !== "admin") {

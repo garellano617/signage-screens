@@ -205,7 +205,8 @@ for (const [col, type] of [["biz_type", "TEXT NOT NULL DEFAULT 'restaurant'"], [
   if (!hasColumn("customers", col)) db.exec(`ALTER TABLE customers ADD COLUMN ${col} ${type}`);
 if (!hasColumn("customers", "self_signup")) db.exec("ALTER TABLE customers ADD COLUMN self_signup INTEGER NOT NULL DEFAULT 0");
 // Two-step login (client accounts): cell number and how codes are sent; codes; remembered devices.
-for (const [col, type] of [["cell", "TEXT NOT NULL DEFAULT ''"], ["code_via", "TEXT NOT NULL DEFAULT 'email'"]])
+// skip_code = 1: your staff turned off the login code for this one login (e.g. an app-store reviewer's demo login).
+for (const [col, type] of [["cell", "TEXT NOT NULL DEFAULT ''"], ["code_via", "TEXT NOT NULL DEFAULT 'email'"], ["skip_code", "INTEGER NOT NULL DEFAULT 0"]])
   if (!hasColumn("users", col)) db.exec(`ALTER TABLE users ADD COLUMN ${col} ${type}`);
 db.exec(`CREATE TABLE IF NOT EXISTS login_codes (
   id INTEGER PRIMARY KEY,

@@ -106,6 +106,8 @@ function createApp() {
 
   const pub = path.join(__dirname, "..", "public");
   app.use(express.static(pub, { index: false, maxAge: 0 }));
+  // Privacy policy (app stores link to it).
+  app.get(["/privacy", "/privacy-policy"], (req, res) => res.sendFile(path.join(pub, "privacy.html")));
   const indexHtml = path.join(pub, "index.html");
   app.get(/^\/(?!api\/|media\/|screenshots\/).*/, (req, res) => res.sendFile(indexHtml));
 

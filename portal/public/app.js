@@ -528,7 +528,7 @@ function renderLogin() {
       state.user = r.user; await loadCustomers(); route(); refreshIcons();
     } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
   });
-  app().replaceChildren(h("div", { class: "login-wrap" }, form, I18N.switcher()));
+  app().replaceChildren(h("div", { class: "login-wrap" }, form, I18N.switcher(), h("a", { class: "small muted", href: "/privacy", target: "_blank", rel: "noopener", style: "display:block;text-align:center;margin-top:.75rem" }, "Privacy policy")));
   form.querySelector("input").focus();
 }
 
@@ -3296,8 +3296,14 @@ function usersCard(users, title, hint) {
     field("Role", h("select", { name: "role" },
       h("option", { value: "admin", selected: !u || u.role === "admin" }, "Admin: everything, including logins"),
       h("option", { value: "editor", selected: u && u.role === "editor" }, "Editor: screens, playlists and media"))),
-    field(u ? "New password (leave empty to keep)" : "Password (8+ characters)", h("input", { name: "password", type: "password", minlength: 8, required: !u, autocomplete: "new-password" }))),
-  { onSubmit: f => { const b = Object.fromEntries(f); if (u && !b.password) delete b.password; return u ? api("PATCH", "/users/" + u.id, b) : api("POST", "/users", b); } });
+    field(u ? "New password (leave empty to keep)" : "Password (8+ characters)", h("input", { name: "password", type: "password", minlength: 8, required: !u, autocomplete: "new-password" })),
+    u && isStaff() && u.customerId ? h("label", { class: "check-row" }, h("input", { type: "checkbox", name: "skipCode", checked: !!u.skipCode }),
+      "Don't ask this login for a code (only for a demo login you give to an app store reviewer)") : null),
+  { onSubmit: f => {
+    const b = Object.fromEntries(f); if (u && !b.password) delete b.password;
+    if (u && isStaff() && u.customerId) b.skipCode = f.get("skipCode") === "on"; else delete b.skipCode;
+    return u ? api("PATCH", "/users/" + u.id, b) : api("POST", "/users", b);
+  } });
 
   return h("div", { class: "card" },
     h("div", { class: "page-head", style: "margin-bottom:.5rem" }, h("div", {}, h("h2", { style: "margin:0" }, title), h("div", { class: "small muted" }, hint)),

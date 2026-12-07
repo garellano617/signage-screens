@@ -1613,6 +1613,17 @@ test("two-step login for client accounts: code by email, wrong codes, remember t
     assert.equal((await go("PUT", "/api/auth/two-step", { cell: "12", via: "email" })).status, 400);
     assert.equal((await go("PUT", "/api/auth/two-step", { cell: "(555) 555-0100", via: "sms" })).status, 400, "texting isn't set up");
     assert.equal((await go("PUT", "/api/auth/two-step", { cell: "(555) 555-0100", via: "email" })).status, 200);
+    // A reviewer's demo login: your staff can turn the code off for that one login; the client can't.
+    scopeId = C.id;
+    const rv = (await call("POST", "/api/users", { email: "reviewer@twostep.test", password: "review-pass-1", role: "editor" })).body;
+    assert.equal((await go("PATCH", "/api/users/" + rv.id, { skipCode: true })).body.skipCode, false, "the client's own admin can't");
+    assert.equal((await call("PATCH", "/api/users/" + rv.id, { skipCode: true })).body.skipCode, true);
+    scopeId = null;
+    for (const k of Object.keys(jar)) delete jar[k];
+    r = await go("POST", "/api/auth/login", { email: "reviewer@twostep.test", password: "review-pass-1" });
+    assert.ok(r.body.user, "no code for the reviewer login");
+    r = await go("POST", "/api/auth/login", { email: "baker@twostep.test", password: "bake-pass-456" });
+    assert.equal(r.body.needCode, true, "other client logins still get a code");
   } finally {
     setMailer({ configured: false, async send() { throw new Error("no"); } });
     cookie = saved.cookie; scopeId = saved.scopeId;
