@@ -19,3 +19,6 @@ window.I18N_PT.patterns.push(["Copied {0} items.","{0} itens copiados."], ["Undo
 
 /* Designer: typing on the design. */
 Object.assign(window.I18N_PT.exact, {"Edit the text":"Editar o texto","Double-click":"Clique duplo","Type the new words. Click outside to finish (Esc cancels).":"Digite as novas palavras. Clique fora para terminar (Esc cancela).","Empty text removed. Undo brings it back.":"Texto vazio removido. Desfazer o traz de volta.","Double-click a text to type on it":"Clique duas vezes em um texto para digitar nele"});
+
+/* Designer: more room and zoom. */
+Object.assign(window.I18N_PT.exact, {"Left menu":"Menu da esquerda","Tools panel":"Painel de ferramentas","Item toolbar":"Barra do item","Timeline":"Linha do tempo","Hide to make the design bigger:":"Oculte para aumentar o design:","Show everything":"Mostrar tudo","Hide everything":"Ocultar tudo","⛶ More room":"⛶ Mais espaço","Back to 100% (Ctrl + mouse wheel zooms the design)":"Voltar a 100% (Ctrl + roda do mouse aproxima o design)"});

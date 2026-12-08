@@ -651,3 +651,18 @@ h3.form-sub { font-size: .95rem; margin: 1rem 0 .5rem; }
 .ed-preview .so-text.ed-typing:focus { outline: 2px solid #22d3ee; }
 .ed-frame.typing .ed-h, .ed-frame.typing .ed-rot, .ed-frame.typing .ed-chip { display: none; }
 .ed-frame.typing { outline-color: transparent; }
+
+/* ---------- designer: more room and zoom ---------- */
+html.ed-roomy main { max-width: none; }
+html.ed-hide-nav .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+html.ed-hide-nav .layout > .nav { display: none; }
+.ed.hide-side { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tool" "stage" "tl"; }
+.ed.hide-side > .ed-side, .ed.hide-tool > .ed-toolbar, .ed.hide-tl > .ed-timeline { display: none; }
+.ed-zoom { position: relative; }
+.ed-zoom.zoomed { overflow: auto; max-height: calc(100vh - 140px); overscroll-behavior: contain; }
+.guide-bar .gb-zoom { margin-left: 0; gap: .2rem; }
+.guide-bar .zoom-lbl { min-width: 3.6rem; justify-content: center; font-variant-numeric: tabular-nums; }
+.ctx-title { font-size: .78rem; opacity: .7; padding: .35rem .6rem .25rem; }
+.ctx-check { cursor: pointer; }
+.ctx-check input { width: 1.05rem; height: 1.05rem; margin: 0 .15rem; accent-color: #60a5fa; }
+@media (max-width: 600px) { .guide-bar .gb-zoom { width: auto; } .guide-bar .gb-zoom .icon-btn { flex: 0 0 auto; min-width: 2.4rem; } }

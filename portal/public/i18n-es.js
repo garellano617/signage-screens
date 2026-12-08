@@ -36,3 +36,6 @@ window.I18N_ES.patterns.push(["Copied {0} items.","Se copiaron {0} elementos."],
 
 /* Designer: typing on the design. */
 Object.assign(window.I18N_ES.exact, {"Edit the text":"Editar el texto","Double-click":"Doble clic","Type the new words. Click outside to finish (Esc cancels).":"Escribe las nuevas palabras. Haz clic afuera para terminar (Esc cancela).","Empty text removed. Undo brings it back.":"Se quitó el texto vacío. Deshacer lo regresa.","Double-click a text to type on it":"Haz doble clic en un texto para escribir en él"});
+
+/* Designer: more room and zoom. */
+Object.assign(window.I18N_ES.exact, {"Left menu":"Menú de la izquierda","Tools panel":"Panel de herramientas","Item toolbar":"Barra del elemento","Timeline":"Línea de tiempo","Hide to make the design bigger:":"Oculta para agrandar el diseño:","Show everything":"Mostrar todo","Hide everything":"Ocultar todo","⛶ More room":"⛶ Más espacio","Back to 100% (Ctrl + mouse wheel zooms the design)":"Volver a 100% (Ctrl + rueda del mouse acerca el diseño)"});

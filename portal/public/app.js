@@ -2307,14 +2307,80 @@ async function renderLayers(main, id, kind) {
     if (JSON.stringify(G) !== before) guidesChanged();
   }
 
+  // ---------- more room (hide parts of the page) and zoom — only on this design page ----------
+  const HIDE_KEY = "edHide", HIDE_PARTS = [["nav", "Left menu"], ["side", "Tools panel"], ["tool", "Item toolbar"], ["tl", "Timeline"]];
+  let hide = {};
+  try { hide = JSON.parse(localStorage.getItem(HIDE_KEY) || "{}") || {}; } catch (_) { hide = {}; }
+  const allHidden = () => HIDE_PARTS.every(([k]) => hide[k]);
+  function applyHide() {
+    const root = document.documentElement, ed = preview.closest(".ed");
+    root.classList.toggle("ed-hide-nav", !!hide.nav);
+    root.classList.toggle("ed-roomy", HIDE_PARTS.some(([k]) => hide[k]));
+    if (ed) ["side", "tool", "tl"].forEach(k => ed.classList.toggle("hide-" + k, !!hide[k]));
+    try { localStorage.setItem(HIDE_KEY, JSON.stringify(hide)); } catch (_) { /* not remembered */ }
+    drawGBar();
+  }
+  const toggleAll = () => { const on = !allHidden(); HIDE_PARTS.forEach(([k]) => { hide[k] = on; }); applyHide(); };
+  function spaceMenu(btn) {
+    closeMenu();
+    const row = (k, label) => h("label", { class: "ctx-item ctx-check" },
+      h("input", { type: "checkbox", checked: !!hide[k], onchange: e => { hide[k] = e.target.checked; applyHide(); } }), h("span", { class: "ctx-label" }, label));
+    ctxMenu = h("div", { class: "ctx-menu", role: "menu" },
+      h("div", { class: "ctx-title" }, "Hide to make the design bigger:"),
+      HIDE_PARTS.map(([k, l]) => row(k, l)),
+      h("hr"),
+      h("button", { type: "button", class: "ctx-item", onclick: () => { toggleAll(); closeMenu(); } },
+        h("span", { class: "ctx-ic", "aria-hidden": "true" }, "⛶"), h("span", { class: "ctx-label" }, allHidden() ? "Show everything" : "Hide everything"), h("kbd", {}, "F")));
+    document.body.append(ctxMenu);
+    const r = btn.getBoundingClientRect(), m = ctxMenu.getBoundingClientRect();
+    ctxMenu.style.left = Math.max(6, Math.min(r.left, innerWidth - m.width - 6)) + "px";
+    ctxMenu.style.top = (r.bottom + m.height + 4 > innerHeight ? Math.max(6, r.top - m.height - 4) : r.bottom + 4) + "px";
+  }
+
+  // Zoom: Ctrl + mouse wheel (or a touchpad pinch) zooms only the design, never the page. 25 % to 400 %.
+  let zoom = 1;
+  const zoomBox = h("div", { class: "ed-zoom" }, canvas);
+  const zoomLbl = h("button", { type: "button", class: "small zoom-lbl", title: "Back to 100% (Ctrl + mouse wheel zooms the design)", onclick: () => setZoom(1) }, "100%");
+  function sizeCanvas() {
+    canvas.style.width = zoom === 1 ? "" : "calc(" + ((portrait ? 56.25 : 100) * zoom) + "% + " + (G.rulers ? 20 : 0) + "px)";
+    zoomBox.classList.toggle("zoomed", zoom > 1);
+    zoomLbl.textContent = Math.round(zoom * 100) + "%";
+  }
+  function setZoom(z, cx, cy) {
+    z = clampN(z, 0.25, 4);
+    if (Math.abs(z - zoom) < 0.001) return;
+    const sr = zoomBox.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
+    // Zoom around the pointer (or the middle of what's showing): that spot stays where it is.
+    if (cx == null) { cx = sr.left + sr.width / 2; cy = Math.max(sr.top, 0) + (Math.min(sr.bottom, innerHeight) - Math.max(sr.top, 0)) / 2; }
+    const fx = (cx - cr.left) / cr.width, fy = (cy - cr.top) / cr.height;
+    zoom = z;
+    sizeCanvas();
+    const nr = canvas.getBoundingClientRect();
+    zoomBox.scrollLeft += nr.left + fx * nr.width - cx;
+    zoomBox.scrollTop += nr.top + fy * nr.height - cy;
+    closeMenu();
+  }
+  const onWheel = e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const over = zoomBox.contains(e.target);
+    setZoom(zoom * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.04 : 0.0015)), over ? e.clientX : null, over ? e.clientY : null);
+  };
+  window.addEventListener("wheel", onWheel, { passive: false });
+
   // The bar above the design: show / hide helpers, margins & columns, and lining up the selected items.
   const gBar = h("div", { class: "guide-bar" });
   function drawGBar() {
     const tog = (txt, key, title) => h("button", { type: "button", class: "small" + (G[key] ? " on" : ""), "aria-pressed": G[key] ? "true" : "false", title,
       onclick: () => { G[key] = !G[key]; drawGuides(); drawGBar(); } }, txt);
     const al = (txt, how, title) => h("button", { type: "button", class: "small icon-btn", title, "aria-label": title, onclick: () => alignSel(how) }, txt);
+    sizeCanvas();
+    const zb = (txt, label, fn) => h("button", { type: "button", class: "small icon-btn", title: label, "aria-label": label, onclick: fn }, txt);
     gBar.replaceChildren(
       editBtns,
+      h("span", { class: "gb-group gb-zoom" }, zb("−", "Zoom out", () => setZoom(zoom / 1.25)), zoomLbl, zb("+", "Zoom in", () => setZoom(zoom * 1.25))),
+      h("button", { type: "button", class: "small" + (HIDE_PARTS.some(([k]) => hide[k]) ? " on" : ""), "aria-haspopup": "menu",
+        onclick: e => spaceMenu(e.currentTarget) }, "⛶ More room"),
       tog("📏 Rulers", "rulers", "Show rulers in TV pixels. Tap a ruler to add a guide line; drag from it to place one."),
       tog("▦ Guides", "show", "Show or hide guide lines, margins, columns and rows (they never show on the TV)"),
       tog("🧲 Snap", "snap", "Items and guide lines jump onto nearby edges, middles, margins, columns and guides. Hold Alt to place freely."),
@@ -3153,6 +3219,8 @@ async function renderLayers(main, id, kind) {
       if (k === "d") { e.preventDefault(); duplicateSel(); return; }
       return;
     }
+    // F: hide / show everything around the design.
+    if (!e.altKey && (e.key === "f" || e.key === "F")) { e.preventDefault(); toggleAll(); return; }
     if (!isSel("block") && !multi.size) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); if (selectedBlocks().some(x => x.pin)) { toast("It's locked in place. Tap Unlock position first, or use its Delete button."); return; } removeSelected(); }
     if (e.key === "Escape") select(null);
@@ -3167,13 +3235,16 @@ async function renderLayers(main, id, kind) {
     pageHead("Design", (isCh ? "Channel " : isSlide ? "Slide " : isWall ? "Video wall " + wallSize(s) + " · " : "") + s.name + " · " + clientName(), saveBtn),
     h("div", { class: "ed" },
       toolbar, side,
-      h("div", { class: "card ed-stage" }, holBar, gBar, canvas,
+      h("div", { class: "card ed-stage" }, holBar, gBar, zoomBox,
         h("p", { class: "small muted", style: "margin:.5rem 0 0" }, "Bottom to top: Background → Specials → Text, pictures, shapes & widgets → Effects.")),
       timeline));
-  drawToolbar(); drawSide(); drawTimeline(); drawVideo(true); renderOverlay(); drawGuides(); drawEditBtns();
+  drawToolbar(); drawSide(); drawTimeline(); drawVideo(true); renderOverlay(); drawGuides(); drawEditBtns(); applyHide();
   window.onbeforeunload = () => (dirty ? true : undefined);
   // Stop the preview animations when leaving the page.
-  const stop = () => { finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", stop); };
+  const stop = () => {
+    // Leaving the design: the page goes back to normal (the choice is remembered for next time).
+    document.documentElement.classList.remove("ed-hide-nav", "ed-roomy"); window.removeEventListener("wheel", onWheel);
+    finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", stop); };
   window.addEventListener("hashchange", stop);
 }
 
