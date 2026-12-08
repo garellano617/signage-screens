@@ -645,3 +645,9 @@ h3.form-sub { font-size: .95rem; margin: 1rem 0 .5rem; }
 @media (max-width: 600px) { .guide-bar .gb-edit { width: auto; } .ctx-item { padding: .7rem .6rem; } }
 @media (hover: none) { .ctx-item kbd { display: none; } }
 @media (max-width: 600px) { .guide-bar .gb-edit .icon-btn { flex: 0 0 auto; min-width: 2.6rem; padding-left: .4rem; padding-right: .4rem; } }
+
+/* ---------- designer: typing right on the design ---------- */
+.ed-preview .so-text.ed-typing { cursor: text !important; user-select: text; -webkit-user-select: text; touch-action: auto; outline: 2px solid #22d3ee !important; outline-offset: 2px; caret-color: #22d3ee; animation: none !important; transform: none !important; opacity: 1 !important; }
+.ed-preview .so-text.ed-typing:focus { outline: 2px solid #22d3ee; }
+.ed-frame.typing .ed-h, .ed-frame.typing .ed-rot, .ed-frame.typing .ed-chip { display: none; }
+.ed-frame.typing { outline-color: transparent; }

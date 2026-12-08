@@ -1274,7 +1274,13 @@ async function renderLayers(main, id, kind) {
   };
   paintBg();
   // (the resize frame is added to the preview below, once it exists)
-  preview.addEventListener("pointerdown", e => { if (!e.target.closest(".so-text") && !e.target.closest(".ed-frame")) select(e.target.closest(".pv-video") ? { type: "video" } : null); });
+  /** Selecting changes the toolbar above the design; scroll so the design stays still under the pointer. */
+  function keepStill() {
+    const y0 = preview.getBoundingClientRect().top;
+    queueMicrotask(() => { const d = preview.getBoundingClientRect().top - y0; if (Math.abs(d) > 1) { steadyAt = Date.now(); window.scrollBy(0, d); } });
+  }
+  // (keepStill in the same listener: its check runs right after the selection changed)
+  preview.addEventListener("pointerdown", e => { if (!e.target.closest(".so-text") && !e.target.closest(".ed-frame")) keepStill(), select(e.target.closest(".pv-video") ? { type: "video" } : null); });
 
   function itemAt(t) {
     if (!items.length) return -1;
@@ -1311,7 +1317,16 @@ async function renderLayers(main, id, kind) {
     node.classList.toggle("ed-selected", isSelB(i));
     node.classList.toggle("ed-pinned", !!b.pin);
     node.addEventListener("pointerdown", e => {
+      // Typing in it: clicks place the cursor / pick words, nothing moves.
+      if (editing && editing.node === node) { e.stopPropagation(); return; }
       e.preventDefault(); e.stopPropagation(); unfocus();
+      // Selecting fills the toolbar above the design, which would push the design down under the finger:
+      // scroll by the same amount so the design stays still (and a second tap lands on the same text).
+      keepStill();
+      // A second click / tap on the same text, quickly: type right on the design.
+      const now = Date.now(), twice = b.kind === "text" && lastTap && lastTap.b === b && now - lastTap.t < 450 && Math.abs(e.clientX - lastTap.x) + Math.abs(e.clientY - lastTap.y) < 12;
+      lastTap = { b, t: now, x: e.clientX, y: e.clientY };
+      if (twice && !(e.ctrlKey || e.metaKey || e.shiftKey || multiMode)) { lastTap = null; startTyping(i); return; }
       // Locked in place: tap selects it (to edit its words, colours…), it never moves.
       if (b.pin && !(e.ctrlKey || e.metaKey || e.shiftKey || multiMode)) {
         const wasSel = isSel("block", i) && !multi.size, sx = e.clientX, sy = e.clientY;
@@ -1372,6 +1387,7 @@ async function renderLayers(main, id, kind) {
     return wData[b.mediaId] || null;
   }
   function renderOverlay() {
+    if (editing) return;
     if (overlay) overlay.destroy();
     blockNodes = [];
     overlay = SignageOverlay.render(pvOverlay, L, { time: () => playhead, onBlock: hookBlock, widgetData: widgetDataFor });
@@ -1411,11 +1427,12 @@ async function renderLayers(main, id, kind) {
   /** A copy of a block that can go anywhere: placed by hand where it is now, not locked, not grouped with the original. */
   function cloneBlock(b) {
     const c = JSON.parse(JSON.stringify(b));
-    const n = blockNodes[L.text.blocks.indexOf(b)], r = rectOf(n), box = pvOverlay.getBoundingClientRect();
-    if (r && r.width && box.width) {
-      // Where it shows (top-left corner), so "paste here" puts what you see exactly at the spot.
-      c._vx = (r.left - box.left) / box.width * 100; c._vy = (r.top - box.top) / box.height * 100;
-      if (c.x === null || c.x === undefined) { c.x = r2(c._vx); c.y = r2(c._vy); }
+    // Not placed by hand yet (top, bottom-right…): use where it sits now (its place on the screen, ignoring any
+    // entrance animation playing in the preview).
+    const n = blockNodes[L.text.blocks.indexOf(b)], par = n && n.offsetParent, box = pvOverlay.getBoundingClientRect();
+    if ((c.x === null || c.x === undefined) && par && box.width) {
+      const pr = par.getBoundingClientRect();
+      c.x = r2((pr.left + n.offsetLeft - box.left) / box.width * 100); c.y = r2((pr.top + n.offsetTop - box.top) / box.height * 100);
     }
     c.locked = false; c.pin = false;
     return c;
@@ -1426,15 +1443,11 @@ async function renderLayers(main, id, kind) {
     if (L.text.blocks.length + list.length > 30) { toast("A design can have up to 30 texts, pictures, shapes and widgets."); return; }
     const free = list.filter(c => typeof c.x === "number");
     let dx = 2, dy = 2 * ratio();
-    if (at && free.length) {
-      const vx = c => (typeof c._vx === "number" ? c._vx : c.x), vy = c => (typeof c._vy === "number" ? c._vy : c.y);
-      dx = at.x - Math.min(...free.map(vx)); dy = at.y - Math.min(...free.map(vy));
-    }
+    if (at && free.length) { dx = at.x - Math.min(...free.map(c => c.x)); dy = at.y - Math.min(...free.map(c => c.y)); }
     const grpMap = {};
     let nextGrp = L.text.blocks.reduce((m, x) => Math.max(m, x.grp || 0), 0);
     const added = list.map(src => {
       const c = JSON.parse(JSON.stringify(src));
-      delete c._vx; delete c._vy;
       if (typeof c.x === "number") { c.x = r2(c.x + dx); c.y = r2(c.y + dy); }
       if (c.grp) c.grp = grpMap[c.grp] || (grpMap[c.grp] = ++nextGrp);
       c.track = nextTrack();
@@ -1504,14 +1517,17 @@ async function renderLayers(main, id, kind) {
   // Right-click (or press and hold on a phone) on the design, or the ⋯ button: the edit menu.
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
   const key = s => MAC ? s.replace(/Ctrl\+/g, "⌘").replace(/Alt\+/g, "⌥") : s;
-  let ctxMenu = null;
+  let ctxMenu = null, steadyAt = 0;
   function closeMenu() { if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; } }
   function editMenu(x, y, at) {
     closeMenu();
     const has = selectedBlocks().length > 0;
     const row = (icon, label, k, fn, on) => h("button", { type: "button", class: "ctx-item", disabled: !on, onclick: () => { closeMenu(); fn(); } },
-      h("span", { class: "ctx-ic", "aria-hidden": "true" }, icon), h("span", { class: "ctx-label" }, label), k ? h("kbd", { "data-noi18n": "" }, key(k)) : null);
+      h("span", { class: "ctx-ic", "aria-hidden": "true" }, icon), h("span", { class: "ctx-label" }, label), k ? h("kbd", {}, key(k)) : null);
+    const one = selectedBlocks().length === 1 && selectedBlocks()[0].kind === "text" ? selectedBlocks()[0] : null;
     ctxMenu = h("div", { class: "ctx-menu", role: "menu" },
+      one ? row("✏️", "Edit the text", "Double-click", () => startTyping(L.text.blocks.indexOf(one)), true) : null,
+      one ? h("hr") : null,
       row("⧉", "Copy", "Ctrl+C", () => copySel(), has),
       row("🖌", "Copy the style", "Ctrl+Alt+C", copyStyle, has),
       row("📋", "Paste", "Ctrl+V", () => pasteClip(at), !!clipFor()),
@@ -1527,7 +1543,8 @@ async function renderLayers(main, id, kind) {
     ctxMenu.style.top = Math.max(6, y + r.height > innerHeight - 6 ? y - r.height : y) + "px";
   }
   document.addEventListener("pointerdown", e => { if (ctxMenu && !ctxMenu.contains(e.target)) closeMenu(); }, true);
-  window.addEventListener("scroll", closeMenu, true);
+  // (not when the design itself scrolled a little to stay still under the pointer)
+  window.addEventListener("scroll", () => { if (Date.now() - steadyAt > 300) closeMenu(); }, true);
   window.addEventListener("hashchange", closeMenu);
   preview.addEventListener("contextmenu", e => {
     e.preventDefault();
@@ -1944,6 +1961,72 @@ async function renderLayers(main, id, kind) {
     change(); drawSide();
   }
 
+  // ---------- typing right on the design ----------
+  // Double-click (or tap twice) a text: type in place. Click outside to finish; Esc puts the words back.
+  let editing = null, lastTap = null;
+  function startTyping(i) {
+    const b = L.text.blocks[i], node = blockNodes[i];
+    if (!b || b.kind !== "text" || !node) return;
+    if (editing) finishTyping();
+    setPlaying(false);
+    if (!isSel("block", i) || multi.size) select({ type: "block", i });
+    editing = { i, b, node, before: b.text, runs: JSON.stringify([b.runs, b.wruns, b.llh]) };
+    // Plain words while typing (per-part spacing comes back when done).
+    node.replaceChildren(document.createTextNode(b.text));
+    node.style.visibility = "visible";
+    node.classList.add("ed-typing");
+    frame.classList.add("typing");
+    try { node.contentEditable = "plaintext-only"; } catch (_) { node.contentEditable = "true"; }
+    if (node.contentEditable !== "plaintext-only") node.contentEditable = "true";
+    node.spellcheck = true;
+    node.focus();
+    const range = document.createRange(); range.selectNodeContents(node);
+    const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(range);
+    toast("Type the new words. Click outside to finish (Esc cancels).");
+  }
+  const typedText = node => node.innerText.replace(/\r/g, "").replace(/\n$/, "").slice(0, 600);
+  function onTypingInput() {
+    if (!editing) return;
+    const { b, node } = editing, old = b.text;
+    b.text = typedText(node);
+    remapSpacing(b, old, b.text);
+    // The text box in the side panel follows along.
+    if (textBox && textBox.isConnected && textBox.dataset.i === String(editing.i)) textBox.value = b.text;
+    dirty = true; saveBtn.textContent = "Save changes";
+  }
+  function finishTyping(cancel) {
+    if (!editing) return;
+    const { b, node, before, i } = editing;
+    editing = null;
+    node.contentEditable = "false"; node.removeAttribute("contenteditable");
+    node.classList.remove("ed-typing"); frame.classList.remove("typing");
+    const sl = getSelection(); if (sl && node.contains(sl.anchorNode)) sl.removeAllRanges();
+    if (cancel) { const t = b.text; b.text = before; remapSpacing(b, t, before); }
+    if (!b.text.trim()) {
+      // No words left: the text is removed (Undo brings it back).
+      L.text.blocks.splice(L.text.blocks.indexOf(b), 1); sel = null; change(); select(null);
+      toast("Empty text removed. Undo brings it back.");
+      return;
+    }
+    if (b.text !== before) change(); else refresh();
+    drawSide(); drawToolbar();
+    void i;
+  }
+  preview.addEventListener("input", e => { if (editing && e.target === editing.node) onTypingInput(); });
+  preview.addEventListener("keydown", e => {
+    if (!editing || e.target !== editing.node) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finishTyping(true); }
+    else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); finishTyping(); }
+    else if (!e.ctrlKey && !e.metaKey && editing.node.innerText.length >= 600 && e.key.length === 1) e.preventDefault();
+  });
+  // Pasting: only the words, never formatting.
+  preview.addEventListener("paste", e => {
+    if (!editing || e.target !== editing.node && !editing.node.contains(e.target)) return;
+    e.preventDefault();
+    const t = (e.clipboardData || window.clipboardData).getData("text/plain") || "";
+    document.execCommand("insertText", false, t.replace(/\r/g, ""));
+  });
+  preview.addEventListener("focusout", e => { if (editing && e.target === editing.node) setTimeout(() => { if (editing && document.activeElement !== editing.node) finishTyping(); }, 0); });
   // ---------- rulers, guide lines, margins, columns & rows, snapping ----------
   // Only in the designer: the TV never shows them. Positions are in % of the screen; the rulers and the
   // "Margins & columns" window show pixels of the TV picture (1920 × 1080, or 1080 × 1920 when turned).
@@ -2448,7 +2531,7 @@ async function renderLayers(main, id, kind) {
       kids.push(h("strong", { class: "small" }, names[sel.type]), sw(obj.enabled, v => { obj.enabled = v; if (v && sel.type === "ticker") L.text.enabled = true; change(); drawSide(); }),
         h("span", { class: "small muted" }, "Settings are in the panel on the left."));
     } else {
-      kids.push(h("span", { class: "small muted" }, "Click something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize. Click again to pick what's underneath."));
+      kids.push(h("span", { class: "small muted" }, "Click something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize. Click again to pick what's underneath."), h("span", { class: "small muted" }, "Double-click a text to type on it"));
     }
     toolbar.replaceChildren(...kids.filter(k => k != null && k !== false));
   }
@@ -3090,7 +3173,7 @@ async function renderLayers(main, id, kind) {
   drawToolbar(); drawSide(); drawTimeline(); drawVideo(true); renderOverlay(); drawGuides(); drawEditBtns();
   window.onbeforeunload = () => (dirty ? true : undefined);
   // Stop the preview animations when leaving the page.
-  const stop = () => { closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", stop); };
+  const stop = () => { finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", stop); };
   window.addEventListener("hashchange", stop);
 }
 
