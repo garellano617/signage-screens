@@ -383,6 +383,8 @@ const HELP_SUGGEST = {
   clients: ["How do I add a client?", "What happens when I pause a client?"]
 };
 let helpChat = [], helpBusy = false, helpInfo = null;
+// Designer clipboard (copied items, and a copied style): kept while moving between designs.
+let edClip = null, edStyle = null;
 try { helpChat = JSON.parse(sessionStorage.getItem("helpChat") || "[]"); } catch (_) { helpChat = []; }
 const helpKeep = () => { try { sessionStorage.setItem("helpChat", JSON.stringify(helpChat.slice(-30))); } catch (_) {} };
 function helpRemove() { const f = document.getElementById("help-fab"), p = document.getElementById("help-panel"); if (f) f.remove(); if (p) p.remove(); }
@@ -1377,7 +1379,172 @@ async function renderLayers(main, id, kind) {
     placeFrame();
   }
   const refresh = () => { clearTimeout(rt); rt = setTimeout(renderOverlay, 80); };
-  const change = () => { dirty = true; saveBtn.textContent = "Save changes"; refresh(); drawTimeline(); };
+  const change = () => { dirty = true; saveBtn.textContent = "Save changes"; refresh(); drawTimeline(); recordSoon(); };
+  // ---------- undo / redo, copy / paste, copy / paste the style, duplicate ----------
+  // History: a snapshot of the design after each change (typing is grouped: one step per pause). Guides aren't in it.
+  const HIST_KEYS = ["video", "background", "specials", "text", "effects", "holidays"];
+  const snap = () => JSON.stringify(HIST_KEYS.map(k => L[k]));
+  let hist = [snap()], hi = 0, histT = 0;
+  function recordNow() {
+    clearTimeout(histT); histT = 0;
+    const s1 = snap();
+    if (s1 === hist[hi]) return;
+    hist = hist.slice(0, hi + 1); hist.push(s1);
+    if (hist.length > 100) hist.shift();
+    hi = hist.length - 1;
+    drawEditBtns();
+  }
+  const recordSoon = () => { clearTimeout(histT); histT = setTimeout(recordNow, 400); };
+  function goHist(d) {
+    if (histT) recordNow();
+    const k = hi + d;
+    if (k < 0 || k >= hist.length) { toast(d < 0 ? "Nothing to undo." : "Nothing to redo."); return; }
+    hi = k;
+    const v = JSON.parse(hist[hi]);
+    HIST_KEYS.forEach((key, n) => { if (v[n] !== undefined) L[key] = v[n]; });
+    multi.clear(); sel = null;
+    dirty = true; saveBtn.textContent = "Save changes";
+    renderOverlay(); drawTimeline(); drawSide(); select(null); drawEditBtns();
+  }
+  const undoStep = () => goHist(-1), redoStep = () => goHist(1);
+
+  /** A copy of a block that can go anywhere: placed by hand where it is now, not locked, not grouped with the original. */
+  function cloneBlock(b) {
+    const c = JSON.parse(JSON.stringify(b));
+    const n = blockNodes[L.text.blocks.indexOf(b)], r = rectOf(n), box = pvOverlay.getBoundingClientRect();
+    if (r && r.width && box.width) {
+      // Where it shows (top-left corner), so "paste here" puts what you see exactly at the spot.
+      c._vx = (r.left - box.left) / box.width * 100; c._vy = (r.top - box.top) / box.height * 100;
+      if (c.x === null || c.x === undefined) { c.x = r2(c._vx); c.y = r2(c._vy); }
+    }
+    c.locked = false; c.pin = false;
+    return c;
+  }
+  /** Puts copies on the design, over everything: moved a little (or to the spot that was right-clicked). Groups stay groups. */
+  function insertCopies(list, at) {
+    if (!list.length) return;
+    if (L.text.blocks.length + list.length > 30) { toast("A design can have up to 30 texts, pictures, shapes and widgets."); return; }
+    const free = list.filter(c => typeof c.x === "number");
+    let dx = 2, dy = 2 * ratio();
+    if (at && free.length) {
+      const vx = c => (typeof c._vx === "number" ? c._vx : c.x), vy = c => (typeof c._vy === "number" ? c._vy : c.y);
+      dx = at.x - Math.min(...free.map(vx)); dy = at.y - Math.min(...free.map(vy));
+    }
+    const grpMap = {};
+    let nextGrp = L.text.blocks.reduce((m, x) => Math.max(m, x.grp || 0), 0);
+    const added = list.map(src => {
+      const c = JSON.parse(JSON.stringify(src));
+      delete c._vx; delete c._vy;
+      if (typeof c.x === "number") { c.x = r2(c.x + dx); c.y = r2(c.y + dy); }
+      if (c.grp) c.grp = grpMap[c.grp] || (grpMap[c.grp] = ++nextGrp);
+      c.track = nextTrack();
+      L.text.blocks.push(c);
+      return c;
+    });
+    L.text.enabled = true;
+    change();
+    const last = L.text.blocks.indexOf(added[added.length - 1]);
+    select({ type: "block", i: last });
+    // Several pasted: they stay selected together, ready to be moved as one.
+    if (added.length > 1) { multi = new Set(added); blockNodes.forEach((n, k) => n && n.classList.toggle("ed-selected", isSelB(k))); placeFrame(); drawToolbar(); }
+  }
+  // The clipboard is kept while you move between screens of the same client (pictures belong to their client).
+  const clipFor = () => (edClip && edClip.client === base() ? edClip : null);
+  function copySel(silent) {
+    const list = selectedBlocks();
+    if (!list.length) { toast("Tap a text, picture or shape first."); return false; }
+    edClip = { client: base(), items: list.map(cloneBlock) };
+    if (!silent) toast(list.length > 1 ? "Copied " + list.length + " items." : "Copied.");
+    drawEditBtns();
+    return true;
+  }
+  function pasteClip(at) {
+    const c = clipFor();
+    if (!c) { toast(edClip ? "Copied items can only be pasted in this client's designs." : "Copy something first (Ctrl+C)."); return; }
+    insertCopies(c.items, at);
+  }
+  function duplicateSel() {
+    const list = selectedBlocks();
+    if (!list.length) { toast("Tap a text, picture or shape first."); return; }
+    insertCopies(list.map(cloneBlock));
+  }
+  function deleteSel() {
+    if (!selectedBlocks().length) return;
+    if (selectedBlocks().some(x => x.pin)) { toast("It's locked in place. Tap Unlock position first, or use its Delete button."); return; }
+    removeSelected();
+  }
+  // The style: how it looks (font, size, colours, effects, how it comes in and goes out), not the words, picture or place.
+  const STYLE_KEYS = {
+    text: ["size", "fs", "font", "align", "bold", "italic", "wt", "color", "bg", "bgOpacity", "ls", "lh"],
+    shape: ["fill", "fillOpacity", "stroke", "sw"],
+    any: ["fx", "fxColor", "enter", "exit", "td"]
+  };
+  function copyStyle() {
+    const b = selectedBlocks()[0];
+    if (!b) { toast("Tap a text, picture or shape first."); return; }
+    const st = { kind: b.kind };
+    [...(STYLE_KEYS[b.kind] || []), ...STYLE_KEYS.any].forEach(k => { if (b[k] !== undefined) st[k] = JSON.parse(JSON.stringify(b[k])); });
+    edStyle = st;
+    toast("Style copied. Select other items and use Paste the style (Ctrl+Alt+V).");
+    drawEditBtns();
+  }
+  function pasteStyle() {
+    if (!edStyle) { toast("Copy a style first (Ctrl+Alt+C)."); return; }
+    const list = selectedBlocks();
+    if (!list.length) { toast("Tap a text, picture or shape first."); return; }
+    list.forEach(b => {
+      const keys = [...(b.kind === edStyle.kind ? STYLE_KEYS[b.kind] || [] : []), ...STYLE_KEYS.any];
+      keys.forEach(k => { if (edStyle[k] !== undefined) b[k] = JSON.parse(JSON.stringify(edStyle[k])); });
+      // Letter spacing / thickness set on parts of a text follow the new style.
+      if (b.kind === "text" && edStyle.kind === "text") { b.runs = []; b.wruns = []; }
+    });
+    change(); drawToolbar(); drawSide();
+  }
+
+  // Right-click (or press and hold on a phone) on the design, or the ⋯ button: the edit menu.
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
+  const key = s => MAC ? s.replace(/Ctrl\+/g, "⌘").replace(/Alt\+/g, "⌥") : s;
+  let ctxMenu = null;
+  function closeMenu() { if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; } }
+  function editMenu(x, y, at) {
+    closeMenu();
+    const has = selectedBlocks().length > 0;
+    const row = (icon, label, k, fn, on) => h("button", { type: "button", class: "ctx-item", disabled: !on, onclick: () => { closeMenu(); fn(); } },
+      h("span", { class: "ctx-ic", "aria-hidden": "true" }, icon), h("span", { class: "ctx-label" }, label), k ? h("kbd", { "data-noi18n": "" }, key(k)) : null);
+    ctxMenu = h("div", { class: "ctx-menu", role: "menu" },
+      row("⧉", "Copy", "Ctrl+C", () => copySel(), has),
+      row("🖌", "Copy the style", "Ctrl+Alt+C", copyStyle, has),
+      row("📋", "Paste", "Ctrl+V", () => pasteClip(at), !!clipFor()),
+      row("🎨", "Paste the style", "Ctrl+Alt+V", pasteStyle, has && !!edStyle),
+      row("⊕", "Duplicate", "Ctrl+D", duplicateSel, has),
+      row("🗑", "Delete", "Delete", deleteSel, has),
+      h("hr"),
+      row("↶", "Undo", "Ctrl+Z", undoStep, hi > 0 || !!histT),
+      row("↷", "Redo", "Ctrl+Y", redoStep, hi < hist.length - 1));
+    document.body.append(ctxMenu);
+    const r = ctxMenu.getBoundingClientRect();
+    ctxMenu.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + "px";
+    ctxMenu.style.top = Math.max(6, y + r.height > innerHeight - 6 ? y - r.height : y) + "px";
+  }
+  document.addEventListener("pointerdown", e => { if (ctxMenu && !ctxMenu.contains(e.target)) closeMenu(); }, true);
+  window.addEventListener("scroll", closeMenu, true);
+  window.addEventListener("hashchange", closeMenu);
+  preview.addEventListener("contextmenu", e => {
+    e.preventDefault();
+    const node = e.target.closest(".so-text"), i = node ? blockNodes.indexOf(node) : -1;
+    if (i >= 0 && !isSelB(i)) select({ type: "block", i });
+    const box = pvOverlay.getBoundingClientRect();
+    editMenu(e.clientX, e.clientY, i < 0 && box.width ? { x: r2((e.clientX - box.left) / box.width * 100), y: r2((e.clientY - box.top) / box.height * 100) } : null);
+  });
+  // Undo / Redo / ⋯ (the menu, for phones) above the design.
+  const editBtns = h("span", { class: "gb-group gb-edit" });
+  function drawEditBtns() {
+    const b = (txt, label, fn, on) => h("button", { type: "button", class: "small icon-btn", disabled: !on, title: label, "aria-label": label, onclick: fn }, txt);
+    editBtns.replaceChildren(
+      b("↶", "Undo (" + key("Ctrl+Z") + ")", undoStep, hi > 0 || !!histT),
+      b("↷", "Redo (" + key("Ctrl+Y") + ")", redoStep, hi < hist.length - 1),
+      b("⋯", "Edit menu: copy, paste, style, duplicate, delete", e => { const r = e.currentTarget.getBoundingClientRect(); editMenu(r.left, r.bottom + 4); }, true));
+  }
 
   // ---------- selection ----------
   // additive: add / remove this item to the multi-selection (a locked group comes along as a whole).
@@ -2064,6 +2231,7 @@ async function renderLayers(main, id, kind) {
       onclick: () => { G[key] = !G[key]; drawGuides(); drawGBar(); } }, txt);
     const al = (txt, how, title) => h("button", { type: "button", class: "small icon-btn", title, "aria-label": title, onclick: () => alignSel(how) }, txt);
     gBar.replaceChildren(
+      editBtns,
       tog("📏 Rulers", "rulers", "Show rulers in TV pixels. Tap a ruler to add a guide line; drag from it to place one."),
       tog("▦ Guides", "show", "Show or hide guide lines, margins, columns and rows (they never show on the TV)"),
       tog("🧲 Snap", "snap", "Items and guide lines jump onto nearby edges, middles, margins, columns and guides. Hold Alt to place freely."),
@@ -2269,12 +2437,7 @@ async function renderLayers(main, id, kind) {
           tbBtn("↑", false, () => restack("up"), "Bring forward (over the next thing it overlaps)"),
           tbBtn("↓", false, () => restack("down"), "Send backward (under the next thing it overlaps)"),
           tbBtn("⤓", false, () => restack("back"), "Send to back (under everything)")),
-        tbBtn("Duplicate", false, () => {
-          const c = JSON.parse(JSON.stringify(b));
-          if (typeof c.x === "number") { c.x += 2; c.y += 2; }
-          c.track = nextTrack(); c.grp = 0; // stays at the same level (just over the original)
-          L.text.blocks.splice(i + 1, 0, c); change(); select({ type: "block", i: i + 1 });
-        }),
+        tbBtn("Duplicate", false, duplicateSel, "Duplicate (" + key("Ctrl+D") + ")"),
         h("button", { type: "button", class: "small danger", onclick: () => removeBlock(i) }, "Delete"));
     } else if (isSel("video")) {
       kids.push(h("strong", { class: "small" }, "Video layer"), sw(L.video.enabled, v => { L.video.enabled = v; drawVideo(true); change(); }),
@@ -2890,7 +3053,24 @@ async function renderLayers(main, id, kind) {
   } }, "Save");
 
   const onKey = e => {
-    if (!isSel("block") && !multi.size || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || ""))) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || "") || e.target.isContentEditable || document.querySelector("dialog[open]")) return;
+    if (e.key === "Escape") closeMenu();
+    const mod = e.ctrlKey || e.metaKey, k = (e.key || "").toLowerCase();
+    if (mod) {
+      // Text highlighted on the page: let the browser copy it as usual.
+      const pageSel = String(window.getSelection ? window.getSelection() : "").trim();
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); undoStep(); return; }
+      if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redoStep(); return; }
+      if (k === "v" && e.altKey) { e.preventDefault(); pasteStyle(); return; }
+      if (k === "v") { if (clipFor()) { e.preventDefault(); pasteClip(); } return; }
+      if (!isSel("block") && !multi.size) return;
+      if (k === "c" && e.altKey) { e.preventDefault(); copyStyle(); return; }
+      if (k === "c" && !pageSel) { e.preventDefault(); copySel(); return; }
+      if (k === "x" && !pageSel) { e.preventDefault(); if (copySel(true)) { deleteSel(); toast("Cut. Paste it with Ctrl+V."); } return; }
+      if (k === "d") { e.preventDefault(); duplicateSel(); return; }
+      return;
+    }
+    if (!isSel("block") && !multi.size) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); if (selectedBlocks().some(x => x.pin)) { toast("It's locked in place. Tap Unlock position first, or use its Delete button."); return; } removeSelected(); }
     if (e.key === "Escape") select(null);
     // Arrow keys: move 1 TV pixel (Shift: 10).
@@ -2907,10 +3087,10 @@ async function renderLayers(main, id, kind) {
       h("div", { class: "card ed-stage" }, holBar, gBar, canvas,
         h("p", { class: "small muted", style: "margin:.5rem 0 0" }, "Bottom to top: Background → Specials → Text, pictures, shapes & widgets → Effects.")),
       timeline));
-  drawToolbar(); drawSide(); drawTimeline(); drawVideo(true); renderOverlay(); drawGuides();
+  drawToolbar(); drawSide(); drawTimeline(); drawVideo(true); renderOverlay(); drawGuides(); drawEditBtns();
   window.onbeforeunload = () => (dirty ? true : undefined);
   // Stop the preview animations when leaving the page.
-  const stop = () => { setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", stop); };
+  const stop = () => { closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", stop); };
   window.addEventListener("hashchange", stop);
 }
 
