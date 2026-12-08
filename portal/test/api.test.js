@@ -356,7 +356,7 @@ test("screen layers: saved, cleaned, kept per client, sent to the player", async
 
   // Text & pictures: placed by hand, fonts, timing within a cycle, pictures from this client only.
   const put2 = await call("PUT", "/api/screens/" + scr.id + "/layers", Object.assign({}, L, { text: Object.assign({}, L.text, { cycle: 20, blocks: [
-    { kind: "text", text: "Picanha  $11.99", x: 12.34, y: 150, fs: 99, font: "comic", align: "right", italic: true, from: 5, to: 12 },
+    { kind: "text", text: "Picanha  $11.99", x: 12.345, y: 150, fs: 99, font: "comic", align: "right", italic: true, from: 5, to: 12 },
     { kind: "image", mediaId: imgA.id, x: 60, y: 10, w: 25, from: 15, to: 3 },
     { kind: "image", mediaId: imgB.id, x: 1, y: 1 },
     { kind: "image" }
@@ -365,7 +365,17 @@ test("screen layers: saved, cleaned, kept per client, sent to the player", async
   const [tb, ib] = put2.body.text.blocks;
   assert.equal(put2.body.text.blocks.length, 2, "another client's picture and an empty picture are dropped");
   assert.equal(put2.body.text.cycle, 20);
-  assert.deepEqual([tb.x, tb.y, tb.fs, tb.font, tb.align, tb.italic, tb.from, tb.to], [12.3, 150, 30, "sans", "right", true, 5, 12]); // may hang off the screen (up to 200)
+  assert.deepEqual([tb.x, tb.y, tb.fs, tb.font, tb.align, tb.italic, tb.from, tb.to], [12.35, 150, 30, "sans", "right", true, 5, 12]); // may hang off the screen (up to 200); 2 decimals for exact lining up
+  assert.deepEqual(put2.body.guides, { rulers: true, show: true, snap: true, v: [], h: [], m: [0, 0, 0, 0], cols: 1, rows: 1, gap: 0 }, "no guides yet: the defaults");
+
+  // Designer guides (rulers, guide lines, margins, columns / rows): saved with the design, cleaned, never needed by the TV.
+  const put3 = await call("PUT", "/api/screens/" + scr.id + "/layers", Object.assign({}, put2.body, { guides: {
+    rulers: false, snap: false, v: [10, 50.555, "x", 250, -3], h: Array(60).fill(20), m: [5, 99, -1, "2.5"], cols: 30, rows: 0, gap: 1.5, evil: "<b>" } }));
+  assert.equal(put3.status, 200, JSON.stringify(put3.body));
+  const g = put3.body.guides;
+  assert.deepEqual([g.rulers, g.show, g.snap, g.v, g.h.length, g.m, g.cols, g.rows, g.gap, g.evil],
+    [false, true, false, [10, 50.56, 100, 0], 40, [5, 45, 0, 2.5], 24, 1, 1.5, undefined]);
+  assert.equal(put3.body.text.blocks.length, 2, "the design itself is unchanged");
   assert.deepEqual([ib.kind, ib.w, ib.from, ib.to, ib.image.src], ["image", 25, 0, 0, imgA.src], "end before start -> whole cycle");
   const cfg2 = (await call("GET", "/api/player/config", undefined, auth)).body;
   assert.equal(cfg2.layers.text.blocks[1].image.sha256, imgA.sha256, "the player can cache the picture");
@@ -764,7 +774,7 @@ test("layout templates and the AI designer (fake AI client, no paid calls)", asy
   for (const t of tpl) {
     assert.ok(t.id && t.name && t.category && t.description);
     assert.ok(t.layers.specials.enabled || t.layers.text.enabled, t.id + " has content");
-    assert.deepEqual(Object.keys(t.layers), ["video", "background", "holidays", "specials", "text", "effects"]);
+    assert.deepEqual(Object.keys(t.layers), ["video", "background", "holidays", "guides", "specials", "text", "effects"]);
   }
   assert.equal(new Set(tpl.map(t => t.id)).size, tpl.length);
 

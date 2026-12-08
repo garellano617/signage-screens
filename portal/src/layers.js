@@ -15,6 +15,7 @@ const color = (v, d) => (/^#[0-9a-fA-F]{6}$/.test(v || "") ? String(v).toLowerCa
 const pick = (v, list, d) => (list.includes(v) ? v : d);
 const num = (v, min, max, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 const numf = (v, min, max, d) => { const n = Math.round(Number(v) * 10) / 10; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
+const num2 = (v, min, max, d) => { const n = Math.round(Number(v) * 100) / 100; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 const FONTS = ["sans", "serif", "condensed", "mono", "script", "anton", "bebas", "oswald", "archivo", "slab", "abril", "bungee", "titan", "luckiest", "bangers", "righteous", "lobster", "pacifico", "marker"];
 const MAX_BLOCKS = 30;
 // How a text or picture comes in and goes out. small = small to big on the way in, big to small on the way out; big = the opposite.
@@ -90,6 +91,29 @@ function applyHolidays(layers, ymd) {
   return out;
 }
 
+/**
+ * Designer helpers (never shown on the TV): rulers, guide lines (in % of the screen), margins (% of the screen:
+ * top, right, bottom, left), columns and rows with the space between them (% of the screen width), snapping.
+ */
+function sanitizeGuides(g) {
+  g = g && typeof g === "object" ? g : {};
+  // Two decimals: 0.01 % of a 1920-pixel screen is about a fifth of a pixel.
+  const pct = (v, min, max, d) => { const n = Math.round(Number(v) * 100) / 100; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
+  const lines = a => (Array.isArray(a) ? a : []).slice(0, 40).map(v => pct(v, 0, 100, null)).filter(v => v !== null);
+  const m = Array.isArray(g.m) ? g.m : [];
+  return {
+    rulers: g.rulers !== false,
+    show: g.show !== false,
+    snap: g.snap !== false,
+    v: lines(g.v),
+    h: lines(g.h),
+    m: [0, 1, 2, 3].map(k => pct(m[k], 0, 45, 0)),
+    cols: num(g.cols, 1, 24, 1),
+    rows: num(g.rows, 1, 24, 1),
+    gap: pct(g.gap, 0, 20, 0)
+  };
+}
+
 function sanitizeLayers(input, checkImage) {
   const d = defaultLayers();
   const i = input && typeof input === "object" ? input : {};
@@ -122,8 +146,9 @@ function sanitizeLayers(input, checkImage) {
       position: pick(b.position, POSITIONS, "top"),
       // Free placement: top-left corner in % of the screen (null = use position).
       // (can be partly or mostly off the screen: the screen cuts it off)
-      x: free ? numf(b.x, -300, 200, 0) : null,
-      y: free ? numf(b.y, -300, 200, 0) : null,
+      // (two decimals: 0.01 % is about a fifth of a TV pixel, so lining up and 1-pixel nudges stay exact)
+      x: free ? num2(b.x, -300, 200, 0) : null,
+      y: free ? num2(b.y, -300, 200, 0) : null,
       // Width in % of the screen (0 = as wide as the text).
       w: numf(b.w, 0, kind === "shape" || kind === "video" ? 400 : 100, kind === "image" ? 30 : kind === "shape" ? 18 : kind === "widget" ? 30 : kind === "video" ? 40 : 0),
       // Widgets: their box's height (in % of the screen width, like w).
@@ -191,6 +216,7 @@ function sanitizeLayers(input, checkImage) {
     background: /^#[0-9a-f]{6}$/i.test(String(i.background || "")) ? String(i.background) : "",
     // Holiday backgrounds: switch the background automatically between a start and an end date.
     holidays: sanitizeHolidays(i.holidays, checkImage),
+    guides: sanitizeGuides(i.guides),
     specials: {
       enabled: !!sp.enabled,
       heading: clip(sp.heading !== undefined ? sp.heading : d.specials.heading, 60),

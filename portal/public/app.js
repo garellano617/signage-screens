@@ -1328,16 +1328,17 @@ async function renderLayers(main, id, kind) {
       const sx = e.clientX, sy = e.clientY;
       const movers = (multi.has(b) ? selectedBlocks() : [b]).filter(x => !x.pin).map(x => {
         const n = blockNodes[L.text.blocks.indexOf(x)], r = n && n.getBoundingClientRect();
-        return n && { b: x, n, x0: (r.left - box.left) / box.width * 100, y0: (r.top - box.top) / box.height * 100 };
+        return n && { b: x, n, x0: (r.left - box.left) / box.width * 100, y0: (r.top - box.top) / box.height * 100, w: r.width / box.width * 100, h: r.height / box.height * 100 };
       }).filter(Boolean);
       let moved = false;
       const mv = ev => {
         if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 4) return;
         moved = true;
-        const ddx = (ev.clientX - sx) / box.width * 100, ddy = (ev.clientY - sy) / box.height * 100;
+        // Snap: edges and middles jump onto nearby guides, margins, columns, the screen's middle and other items.
+        const [ddx, ddy] = snapMove(movers, (ev.clientX - sx) / box.width * 100, (ev.clientY - sy) / box.height * 100, ev);
         movers.forEach(m => {
-          m.b.x = Math.round((m.x0 + ddx) * 10) / 10;
-          m.b.y = Math.round((m.y0 + ddy) * 10) / 10;
+          m.b.x = Math.round((m.x0 + ddx) * 100) / 100;
+          m.b.y = Math.round((m.y0 + ddy) * 100) / 100;
           m.n.className = m.n.className.replace(/\bso-pos-\S+/, "").trim();
           m.n.classList.add("so-free");
           Object.assign(m.n.style, { left: m.b.x + "%", top: m.b.y + "%", right: "auto", bottom: "auto", transform: "none" });
@@ -1345,6 +1346,7 @@ async function renderLayers(main, id, kind) {
       };
       const up = () => {
         window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
+        showSnaps([], []);
         if (moved) { change(); drawToolbar(); return; }
         // Clicked an item that was already selected: select the next one underneath at that spot (if any).
         if (wasSel) {
@@ -1774,6 +1776,307 @@ async function renderLayers(main, id, kind) {
     list.forEach(x => { if (x.to >= len) x.to = 0; if (x.to && x.to <= x.from) x.to = 0; });
     change(); drawSide();
   }
+
+  // ---------- rulers, guide lines, margins, columns & rows, snapping ----------
+  // Only in the designer: the TV never shows them. Positions are in % of the screen; the rulers and the
+  // "Margins & columns" window show pixels of the TV picture (1920 × 1080, or 1080 × 1920 when turned).
+  const G = L.guides = Object.assign({ rulers: true, show: true, snap: true, v: [], h: [], m: [0, 0, 0, 0], cols: 1, rows: 1, gap: 0 }, L.guides || {});
+  const DW = isWall ? s.cols * 1920 : portrait ? 1080 : 1920, DH = isWall ? s.rows * 1080 : portrait ? 1920 : 1080;
+  const r2 = v => Math.round(v * 100) / 100;
+  const toPx = (p, ax) => Math.round(p * (ax === "x" ? DW : DH) / 100);
+  const toPct = (px, ax) => px * 100 / (ax === "x" ? DW : DH);
+  const gLayer = h("div", { class: "ed-guides" }), snapLayer = h("div", { class: "ed-snaps" });
+  preview.append(gLayer, snapLayer);
+  const rulerTop = h("div", { class: "ed-ruler top", title: "Tap to add an up-and-down guide line here. Drag down from it for a sideways line." });
+  const rulerLeft = h("div", { class: "ed-ruler left", title: "Tap to add a sideways guide line here. Drag right from it for an up-and-down line." });
+  const canvas = h("div", { class: "ed-canvas" + (portrait ? " portrait" : "") }, h("div", { class: "ed-ruler-corner" }), rulerTop, rulerLeft, preview);
+  /** Width / height of the preview (a wall's preview includes the gaps between its TVs). */
+  const ratio = () => { const r = preview.getBoundingClientRect(); return r.height ? r.width / r.height : DW / DH; };
+  /** The columns × rows boxes inside the margins, in % of the screen: [{ x, y, w, h }]. */
+  function cells() {
+    const [mt, mr, mb, ml] = G.m, gy = G.gap * ratio();
+    const cw = (100 - ml - mr - G.gap * (G.cols - 1)) / G.cols, ch = (100 - mt - mb - gy * (G.rows - 1)) / G.rows;
+    const out = [];
+    for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++) out.push({ x: ml + c * (cw + G.gap), y: mt + r * (ch + gy), w: cw, h: ch });
+    return out;
+  }
+  const hasLayout = () => G.m.some(Boolean) || G.cols > 1 || G.rows > 1;
+  /** Lines something can snap to along x or y (in %): screen edges and middle, margins, columns / rows, guides, other items. */
+  function targets(ax, skip) {
+    const out = [0, 50, 100];
+    if (G.show) {
+      if (hasLayout()) cells().forEach(c => ax === "x" ? out.push(c.x, c.x + c.w, c.x + c.w / 2) : out.push(c.y, c.y + c.h, c.y + c.h / 2));
+      out.push(...(ax === "x" ? G.v : G.h));
+    }
+    const box = pvOverlay.getBoundingClientRect();
+    if (box.width) blockNodes.forEach((n, i) => {
+      const b = L.text.blocks[i];
+      if (!n || !b || (skip && skip.has(b)) || b.locked) return;
+      const r = rectOf(n);
+      if (!r || !r.width) return;
+      if (ax === "x") { const a = (r.left - box.left) / box.width * 100, z = (r.right - box.left) / box.width * 100; out.push(a, z, (a + z) / 2); }
+      else { const a = (r.top - box.top) / box.height * 100, z = (r.bottom - box.top) / box.height * 100; out.push(a, z, (a + z) / 2); }
+    });
+    return out;
+  }
+  /** The nearest target to any of the given edges, if close enough (about 6 pixels on the screen): { d, t } or null. */
+  function nearest(edges, list, thr) {
+    let best = null;
+    edges.forEach(e => list.forEach(t => { const d = t - e; if (Math.abs(d) <= thr && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, t }; }));
+    return best;
+  }
+  function showSnaps(xs, ys) {
+    snapLayer.replaceChildren(...xs.map(x => h("div", { class: "ed-snap v", style: "left:" + x + "%" })), ...ys.map(y => h("div", { class: "ed-snap h", style: "top:" + y + "%" })));
+  }
+  /**
+   * While dragging items: pulls their left / middle / right and top / middle / bottom onto nearby lines.
+   * movers: [{ b, x0, y0, w, h }] in %; returns the adjusted move. Hold Alt to place freely.
+   */
+  function snapMove(movers, ddx, ddy, ev) {
+    if (!G.snap || ev.altKey) { showSnaps([], []); return [ddx, ddy]; }
+    const box = pvOverlay.getBoundingClientRect(), skip = new Set(movers.map(m => m.b));
+    const x1 = Math.min(...movers.map(m => m.x0)) + ddx, x2 = Math.max(...movers.map(m => m.x0 + m.w)) + ddx;
+    const y1 = Math.min(...movers.map(m => m.y0)) + ddy, y2 = Math.max(...movers.map(m => m.y0 + m.h)) + ddy;
+    const bx = nearest([x1, (x1 + x2) / 2, x2], targets("x", skip), 6 / box.width * 100);
+    const by = nearest([y1, (y1 + y2) / 2, y2], targets("y", skip), 6 / box.height * 100);
+    showSnaps(bx ? [bx.t] : [], by ? [by.t] : []);
+    return [ddx + (bx ? bx.d : 0), ddy + (by ? by.d : 0)];
+  }
+  const gLabel = (txt, ax, p) => h("span", { class: "ed-glabel " + ax, style: (ax === "v" ? "left:" : "top:") + p + "%" }, txt);
+  function drawGuides(active) {
+    canvas.classList.toggle("rulers-on", !!G.rulers);
+    gLayer.hidden = !G.show;
+    const kids = [];
+    if (hasLayout()) {
+      const [mt, mr, mb, ml] = G.m;
+      if (G.m.some(Boolean)) kids.push(h("div", { class: "ed-margin", style: "left:" + ml + "%;top:" + mt + "%;right:" + mr + "%;bottom:" + mb + "%" }));
+      if (G.cols > 1 || G.rows > 1) cells().forEach(c => kids.push(h("div", { class: "ed-cell", style: "left:" + c.x + "%;top:" + c.y + "%;width:" + c.w + "%;height:" + c.h + "%" })));
+    }
+    ["v", "h"].forEach(ax => G[ax].forEach((p, i) => {
+      const on = active && active.ax === ax && active.i === i;
+      kids.push(h("div", { class: "ed-guide " + ax + (on ? " on" + (active.gone ? " gone" : "") : ""), style: (ax === "v" ? "left:" : "top:") + p + "%",
+        title: "Drag to move. Drag it off the screen (or double-click it) to remove it.",
+        onpointerdown: e => guideDrag(e, ax, i), ondblclick: () => { G[ax].splice(i, 1); guidesChanged(); } }));
+      if (on) kids.push(gLabel(active.gone ? "✕" : toPx(p, ax === "v" ? "x" : "y") + " px", ax, p));
+    }));
+    gLayer.replaceChildren(...kids);
+    drawRulers();
+  }
+  /** Ruler marks in TV pixels, with a number every 50 / 100 / 200… pixels depending on how big the preview is. */
+  function drawRulers() {
+    if (!G.rulers) return;
+    const pv = preview.getBoundingClientRect();
+    [[rulerTop, "x", pv.width], [rulerLeft, "y", pv.height]].forEach(([el, ax, len]) => {
+      if (!len) return;
+      const full = ax === "x" ? DW : DH, scale = len / full;
+      const step = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000].find(v => v * scale >= 46) || 5000;
+      const kids = [];
+      for (let p = 0; p <= full; p += step / 5) {
+        const at = p / full * 100, big = Math.round(p) % step === 0;
+        kids.push(h("span", { class: "ed-tick" + (big ? " big" : ""), style: (ax === "x" ? "left:" : "top:") + at + "%" }));
+        // (no number right at the end, where it would be cut off)
+        if (big && (full - p) * scale > 24) kids.push(h("span", { class: "ed-num", style: (ax === "x" ? "left:" : "top:") + at + "%" }, String(Math.round(p))));
+      }
+      // The margins on the ruler (shaded), so they line up with the numbers.
+      if (G.show && G.m.some(Boolean)) {
+        const [mt, mr, mb, ml] = G.m, a = ax === "x" ? ml : mt, z = ax === "x" ? mr : mb;
+        if (a) kids.unshift(h("span", { class: "ed-rmargin", style: ax === "x" ? "left:0;width:" + a + "%" : "top:0;height:" + a + "%" }));
+        if (z) kids.unshift(h("span", { class: "ed-rmargin", style: ax === "x" ? "right:0;width:" + z + "%" : "bottom:0;height:" + z + "%" }));
+      }
+      el.replaceChildren(...kids);
+    });
+  }
+  new ResizeObserver(() => drawRulers()).observe(preview);
+  /** A guide changed: the design has unsaved changes. */
+  function guidesChanged() { dirty = true; saveBtn.textContent = "Save changes"; drawGuides(); drawGBar(); }
+  /** Move a guide (or a new one coming from a ruler). Off the screen = removed. Snaps to items, margins and the middle. */
+  function guideDrag(e, ax, i, fresh) {
+    e.preventDefault(); e.stopPropagation(); unfocus();
+    const pv = preview.getBoundingClientRect();
+    const at = ev => ax === "v" ? (ev.clientX - pv.left) / pv.width * 100 : (ev.clientY - pv.top) / pv.height * 100;
+    const off = ev => ax === "v" ? ev.clientX < pv.left - 2 || ev.clientX > pv.right + 2 : ev.clientY < pv.top - 2 || ev.clientY > pv.bottom + 2;
+    let gone = !!fresh;
+    const mv = ev => {
+      let p = clampN(at(ev), 0, 100);
+      if (G.snap && !ev.altKey) { const n = nearest([p], targets(ax === "v" ? "x" : "y"), 6 / (ax === "v" ? pv.width : pv.height) * 100); if (n) p = n.t; }
+      G[ax][i] = r2(p); gone = off(ev);
+      drawGuides({ ax, i, gone });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
+      if (gone) G[ax].splice(i, 1);
+      guidesChanged();
+    };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+    drawGuides({ ax, i, gone });
+  }
+  /** Ruler: a tap adds a guide at that spot (top ruler: up-and-down line); dragging out of it brings the other kind. */
+  function rulerDown(e, which) {
+    e.preventDefault(); e.stopPropagation();
+    G.show = true;
+    const sx = e.clientX, sy = e.clientY, pv = preview.getBoundingClientRect();
+    const mv = ev => {
+      if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
+      window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
+      const ax = which === "top" ? "h" : "v";
+      G[ax].push(0);
+      guideDrag(ev, ax, G[ax].length - 1, true);
+    };
+    const up = ev => {
+      window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
+      if (which === "top") G.v.push(r2(clampN((ev.clientX - pv.left) / pv.width * 100, 0, 100)));
+      else G.h.push(r2(clampN((ev.clientY - pv.top) / pv.height * 100, 0, 100)));
+      guidesChanged();
+    };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+  }
+  rulerTop.addEventListener("pointerdown", e => rulerDown(e, "top"));
+  rulerLeft.addEventListener("pointerdown", e => rulerDown(e, "left"));
+
+  /** Where the selected items are now, in % of the screen. */
+  function selRects() {
+    const box = pvOverlay.getBoundingClientRect();
+    return selectedBlocks().filter(b => !b.pin && !b.locked).map(b => {
+      const n = blockNodes[L.text.blocks.indexOf(b)], r = rectOf(n);
+      return r && r.width ? { b, n, x: (r.left - box.left) / box.width * 100, y: (r.top - box.top) / box.height * 100, w: r.width / box.width * 100, h: r.height / box.height * 100 } : null;
+    }).filter(Boolean);
+  }
+  function placeAt(it, x, y) {
+    it.b.x = Math.round(x * 100) / 100; it.b.y = Math.round(y * 100) / 100;
+    it.n.className = it.n.className.replace(/\bso-pos-\S+/, "").trim();
+    it.n.classList.add("so-free");
+    Object.assign(it.n.style, { left: it.b.x + "%", top: it.b.y + "%", right: "auto", bottom: "auto", transform: "none" });
+  }
+  /**
+   * Line up the selected items. One item (or a locked group): inside the column / row box it sits in (or the margins,
+   * or the whole screen). Several: with each other. "hspace" / "vspace": the same space between 3 or more.
+   */
+  function alignSel(how) {
+    const rs = selRects();
+    if (!rs.length) { toast(selectedBlocks().some(b => b.pin) ? "It's locked in place. Unlock its position first." : "Tap a text, picture or shape first (or several, holding Shift)."); return; }
+    const U = { x: Math.min(...rs.map(r => r.x)), y: Math.min(...rs.map(r => r.y)) };
+    U.w = Math.max(...rs.map(r => r.x + r.w)) - U.x; U.h = Math.max(...rs.map(r => r.y + r.h)) - U.y;
+    const together = rs.length === 1 || rs.every(r => r.b.grp && r.b.grp === rs[0].b.grp);
+    if (how === "hspace" || how === "vspace") {
+      if (rs.length < 3) { toast("Select 3 or more items to space them evenly."); return; }
+      const X = how === "hspace", key = X ? "x" : "y", sz = X ? "w" : "h";
+      const list = rs.slice().sort((a, c) => a[key] - c[key]), total = list.reduce((a, r) => a + r[sz], 0);
+      const gap = ((X ? U.w : U.h) - total) / (list.length - 1);
+      let at = X ? U.x : U.y;
+      list.forEach(r => { placeAt(r, X ? at : r.x, X ? r.y : at); at += r[sz] + gap; });
+    } else if (together) {
+      // The box it's in: the column / row box under its middle, else the margins, else the screen.
+      const mx = U.x + U.w / 2, my = U.y + U.h / 2;
+      const area = (G.show && hasLayout() && cells().find(c => mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h)) || { x: 0, y: 0, w: 100, h: 100 };
+      const dx = how === "left" ? area.x - U.x : how === "center" ? area.x + (area.w - U.w) / 2 - U.x : how === "right" ? area.x + area.w - U.w - U.x : 0;
+      const dy = how === "top" ? area.y - U.y : how === "middle" ? area.y + (area.h - U.h) / 2 - U.y : how === "bottom" ? area.y + area.h - U.h - U.y : 0;
+      rs.forEach(r => placeAt(r, r.x + dx, r.y + dy));
+    } else {
+      rs.forEach(r => placeAt(r,
+        how === "left" ? U.x : how === "center" ? U.x + (U.w - r.w) / 2 : how === "right" ? U.x + U.w - r.w : r.x,
+        how === "top" ? U.y : how === "middle" ? U.y + (U.h - r.h) / 2 : how === "bottom" ? U.y + U.h - r.h : r.y));
+    }
+    change(); drawToolbar();
+  }
+  /** Arrow keys: move the selected items 1 TV pixel (10 with Shift). */
+  function nudge(dxPx, dyPx) {
+    const rs = selRects();
+    if (!rs.length) return;
+    rs.forEach(r => placeAt(r, r.x + toPct(dxPx, "x"), r.y + toPct(dyPx, "y")));
+    change(); drawToolbar();
+  }
+
+  /** Margins, columns and rows: typed in TV pixels, or filled in automatically. Changes show on the design as you type. */
+  async function layoutDialog() {
+    const before = JSON.stringify(G);
+    const num = (max, oninput) => h("input", { type: "number", min: 0, max, step: 1, inputmode: "numeric", oninput });
+    const same = h("input", { type: "checkbox" });
+    const mIn = { t: null, r: null, b: null, l: null };
+    const AX = { t: "y", r: "x", b: "y", l: "x" }, IDX = { t: 0, r: 1, b: 2, l: 3 };
+    Object.keys(mIn).forEach(k => {
+      mIn[k] = num(AX[k] === "x" ? Math.round(DW * 0.45) : Math.round(DH * 0.45), () => {
+        if (same.checked) Object.keys(mIn).forEach(o => { if (o !== k) mIn[o].value = mIn[k].value; });
+        read();
+      });
+    });
+    const colsIn = h("input", { type: "number", min: 1, max: 24, step: 1, inputmode: "numeric", oninput: () => read() });
+    const rowsIn = h("input", { type: "number", min: 1, max: 24, step: 1, inputmode: "numeric", oninput: () => read() });
+    const gapIn = num(Math.round(DW * 0.2), () => read());
+    const fill = () => {
+      Object.keys(mIn).forEach(k => { mIn[k].value = toPx(G.m[IDX[k]], AX[k]); });
+      colsIn.value = G.cols; rowsIn.value = G.rows; gapIn.value = toPx(G.gap, "x");
+      same.checked = new Set(Object.keys(mIn).map(k => mIn[k].value)).size === 1;
+    };
+    const read = () => {
+      G.m = ["t", "r", "b", "l"].map(k => r2(clampN(toPct(Number(mIn[k].value) || 0, AX[k]), 0, 45)));
+      G.cols = clampN(Math.round(Number(colsIn.value) || 1), 1, 24);
+      G.rows = clampN(Math.round(Number(rowsIn.value) || 1), 1, 24);
+      G.gap = r2(clampN(toPct(Number(gapIn.value) || 0, "x"), 0, 20));
+      G.show = true; drawGuides();
+    };
+    const set = patch => { Object.assign(G, patch); G.show = true; fill(); drawGuides(); };
+    // Automatic choices.
+    const safe = () => set({ m: [5, 5, 5, 5] });
+    const fit = () => {
+      const box = pvOverlay.getBoundingClientRect();
+      const rs = blockNodes.map((n, i) => (n && !L.text.blocks[i].locked ? rectOf(n) : null)).filter(r => r && r.width);
+      if (!rs.length || !box.width) { toast("Add some text or pictures first."); return; }
+      const l = (Math.min(...rs.map(r => r.left)) - box.left) / box.width * 100, t = (Math.min(...rs.map(r => r.top)) - box.top) / box.height * 100;
+      const rr = (box.right - Math.max(...rs.map(r => r.right))) / box.width * 100, bb = (box.bottom - Math.max(...rs.map(r => r.bottom))) / box.height * 100;
+      set({ m: [t, rr, bb, l].map(v => r2(clampN(v, 0, 45))) });
+    };
+    const cols = n => set({ cols: n, gap: n > 1 && !G.gap ? 1.5 : G.gap });
+    const rows = n => set({ rows: n, gap: n > 1 && !G.gap ? 1.5 : G.gap });
+    // By hand, line by line: every margin / column / row edge becomes a guide line you can drag on its own.
+    const toGuides = () => {
+      if (!hasLayout()) { toast("Set margins, columns or rows first."); return; }
+      const xs = new Set(G.v.map(r2)), ys = new Set(G.h.map(r2));
+      cells().forEach(c => { [c.x, c.x + c.w].forEach(v => xs.add(r2(v))); [c.y, c.y + c.h].forEach(v => ys.add(r2(v))); });
+      set({ v: [...xs].filter(v => v > 0 && v < 100), h: [...ys].filter(v => v > 0 && v < 100), m: [0, 0, 0, 0], cols: 1, rows: 1, gap: 0 });
+      toast("Done: each line is now a guide. Drag any of them on the design.");
+    };
+    const chip = (txt, fn, title) => h("button", { type: "button", class: "small", title, onclick: fn }, txt);
+    fill();
+    const body = h("div", { class: "layout-dlg" },
+      h("p", { class: "small muted" }, "In pixels of the TV picture (" + DW + " × " + DH + "). The design shows the changes as you type. Snap pulls items onto these lines."),
+      h("h3", { class: "form-sub" }, "Margins"),
+      h("div", { class: "chips" },
+        chip("📺 TV safe area", safe, "5% on every side: some TVs cut off the edges of the picture"),
+        chip("🎯 Fit my items", fit, "Margins that go around everything already on the design"),
+        chip("No margins", () => set({ m: [0, 0, 0, 0] }))),
+      h("div", { class: "grid two" }, field("Top", mIn.t), field("Bottom", mIn.b), field("Left", mIn.l), field("Right", mIn.r)),
+      h("label", { class: "check-row" }, same, "Same on all sides"),
+      h("h3", { class: "form-sub" }, "Columns and rows"),
+      h("div", { class: "chips" }, h("span", { class: "small muted" }, "Columns:"), [1, 2, 3, 4, 6, 12].map(n => chip(String(n), () => cols(n), n + (n === 1 ? " column" : " columns") + " of the same width"))),
+      h("div", { class: "chips" }, h("span", { class: "small muted" }, "Rows:"), [1, 2, 3, 4].map(n => chip(String(n), () => rows(n), n + (n === 1 ? " row" : " rows") + " of the same height"))),
+      h("div", { class: "grid two" }, field("Columns", colsIn), field("Rows", rowsIn), field("Space between (pixels)", gapIn)),
+      h("p", { class: "small muted" }, "Columns and rows are always the same size. To place each line yourself:"),
+      chip("✋ Turn into guide lines I can move", toGuides, "Each margin, column and row edge becomes a guide line you can drag one by one"));
+    const ok = await dialog("Margins, columns & rows", body, { submit: "Done" });
+    if (!ok) { Object.assign(G, JSON.parse(before)); drawGuides(); drawGBar(); return; }
+    if (JSON.stringify(G) !== before) guidesChanged();
+  }
+
+  // The bar above the design: show / hide helpers, margins & columns, and lining up the selected items.
+  const gBar = h("div", { class: "guide-bar" });
+  function drawGBar() {
+    const tog = (txt, key, title) => h("button", { type: "button", class: "small" + (G[key] ? " on" : ""), "aria-pressed": G[key] ? "true" : "false", title,
+      onclick: () => { G[key] = !G[key]; drawGuides(); drawGBar(); } }, txt);
+    const al = (txt, how, title) => h("button", { type: "button", class: "small icon-btn", title, "aria-label": title, onclick: () => alignSel(how) }, txt);
+    gBar.replaceChildren(
+      tog("📏 Rulers", "rulers", "Show rulers in TV pixels. Tap a ruler to add a guide line; drag from it to place one."),
+      tog("▦ Guides", "show", "Show or hide guide lines, margins, columns and rows (they never show on the TV)"),
+      tog("🧲 Snap", "snap", "Items and guide lines jump onto nearby edges, middles, margins, columns and guides. Hold Alt to place freely."),
+      h("button", { type: "button", class: "small", onclick: layoutDialog }, "▤ Margins & columns"),
+      // Always there (greyed out with no guides), so the design doesn't jump when the first guide is added.
+      h("button", { type: "button", class: "small", disabled: !(G.v.length || G.h.length), onclick: () => { G.v = []; G.h = []; guidesChanged(); } }, "✕ Clear guides"),
+      h("span", { class: "gb-group" },
+        h("span", { class: "small muted" }, "Line up:"),
+        al("⇤", "left", "Left edges"), al("↔", "center", "Middles, side to side"), al("⇥", "right", "Right edges"),
+        al("⤒", "top", "Top edges"), al("↕", "middle", "Middles, up and down"), al("⤓", "bottom", "Bottom edges"),
+        al("⋯", "hspace", "Same space between, side to side (3 or more)"), al("⋮", "vspace", "Same space between, up and down (3 or more)")));
+  }
+  drawGBar();
 
   // ---------- spacing (letter spacing sideways, line spacing up and down) ----------
   // For the whole text, or only the part highlighted in the "Selected text" box.
@@ -2590,6 +2893,9 @@ async function renderLayers(main, id, kind) {
     if (!isSel("block") && !multi.size || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || ""))) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); if (selectedBlocks().some(x => x.pin)) { toast("It's locked in place. Tap Unlock position first, or use its Delete button."); return; } removeSelected(); }
     if (e.key === "Escape") select(null);
+    // Arrow keys: move 1 TV pixel (Shift: 10).
+    const AR = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (AR) { e.preventDefault(); const k = e.shiftKey ? 10 : 1; nudge(AR[0] * k, AR[1] * k); }
   };
   document.addEventListener("keydown", onKey);
 
@@ -2598,10 +2904,10 @@ async function renderLayers(main, id, kind) {
     pageHead("Design", (isCh ? "Channel " : isSlide ? "Slide " : isWall ? "Video wall " + wallSize(s) + " · " : "") + s.name + " · " + clientName(), saveBtn),
     h("div", { class: "ed" },
       toolbar, side,
-      h("div", { class: "card ed-stage" }, holBar, preview,
+      h("div", { class: "card ed-stage" }, holBar, gBar, canvas,
         h("p", { class: "small muted", style: "margin:.5rem 0 0" }, "Bottom to top: Background → Specials → Text, pictures, shapes & widgets → Effects.")),
       timeline));
-  drawToolbar(); drawSide(); drawTimeline(); drawVideo(true); renderOverlay();
+  drawToolbar(); drawSide(); drawTimeline(); drawVideo(true); renderOverlay(); drawGuides();
   window.onbeforeunload = () => (dirty ? true : undefined);
   // Stop the preview animations when leaving the page.
   const stop = () => { setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", stop); };
