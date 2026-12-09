@@ -319,6 +319,7 @@ function shell(section, inClient) {
 async function route() {
   clearInterval(state.timer); state.timer = null;
   window.onbeforeunload = null;
+  state.leaveGuard = null; shownHash = location.hash;
   const rm = location.hash.match(/^#\/reset\/([\w-]{20,100})$/);
   if (rm) return renderReset(rm[1]);
   if (!state.user) return location.hash === "#/signup" ? renderSignup() : location.hash === "#/forgot" ? renderForgot() : renderLogin();
@@ -356,7 +357,62 @@ async function route() {
   }
   location.hash = inClient ? base() + "/" : "#/";
 }
-window.addEventListener("hashchange", route);
+// ---------- unsaved changes when leaving a page ----------
+// A page with something being edited sets state.leaveGuard = { isDirty(), save() }. Going to another page
+// then asks Save / Don't save / Keep editing, or saves on its own if "Save automatically" is on (kept in this browser).
+const LEAVE_KEY = "designAutoSave";
+const autoSaveOn = () => { try { return localStorage.getItem(LEAVE_KEY) === "1"; } catch (_) { return false; } };
+const setAutoSave = on => { try { localStorage.setItem(LEAVE_KEY, on ? "1" : "0"); } catch (_) { /* private window */ } };
+/** Asks what to do with unsaved changes: resolves "save", "discard" or "stay". */
+function leaveDlg() {
+  return new Promise(resolve => {
+    let answer = "stay";
+    const always = h("input", { type: "checkbox" });
+    const pick = a => { answer = a; if (a === "save" && always.checked) setAutoSave(true); d.close(); };
+    const saveB = h("button", { type: "button", class: "primary", onclick: () => pick("save") }, "Save");
+    const d = h("dialog", {}, h("form", { method: "dialog", onsubmit: e => e.preventDefault() },
+      h("h2", {}, "Save your changes?"),
+      h("p", {}, "This design has changes that aren't saved yet. Saving updates the screens that use it within 30 seconds."),
+      h("label", { class: "check-row" }, always, "Always save automatically when I leave (you can turn it off next to the Save button)"),
+      h("div", { class: "dlg-actions" },
+        h("button", { type: "button", onclick: () => pick("stay") }, "Keep editing"),
+        h("button", { type: "button", class: "danger", onclick: () => pick("discard") }, "Don't save"),
+        saveB)));
+    d.addEventListener("close", () => { d.remove(); resolve(answer); });
+    document.body.append(d);
+    d.showModal();
+    saveB.focus();
+  });
+}
+/** Resolves true when it's fine to leave the current page (nothing to save, saved, or discarded). */
+async function settleLeave() {
+  const g = state.leaveGuard;
+  if (!g || !g.isDirty()) return true;
+  const choice = autoSaveOn() ? "save" : await leaveDlg();
+  if (choice === "stay") return false;
+  if (choice === "discard") return true;
+  try { await g.save(true); toast(autoSaveOn() ? "Changes saved automatically." : "Changes saved."); return true; }
+  catch (e) { fail(e); return false; }
+}
+let shownHash = location.hash, leaving = false;
+window.addEventListener("hashchange", async () => {
+  if (leaving) return;
+  const g = state.leaveGuard;
+  if (g && g.isDirty()) {
+    const target = location.hash;
+    // Stay on this page until the changes are saved or let go. (Listeners on this page see the old address and keep running.)
+    history.replaceState(null, "", location.pathname + location.search + shownHash);
+    leaving = true;
+    let ok = false;
+    try { ok = await settleLeave(); } finally { leaving = false; }
+    if (!ok) return;
+    state.leaveGuard = null;
+    if (location.hash === target) route(); else location.hash = target;
+    return;
+  }
+  shownHash = location.hash;
+  route();
+});
 
 /** Re-runs fn every ms while the same page stays open. */
 function poll(fn, ms) {
@@ -2751,6 +2807,47 @@ async function renderLayers(main, id, kind) {
   const tabsBar = h("div", { class: "ed-tabs" });
   const panel = h("div", { class: "ed-panel" });
   const side = h("div", { class: "card ed-side" }, tabsBar, panel);
+  // ---- Media tab: upload pictures and videos from the computer without leaving the designer.
+  let uploading = false;
+  const upLabel = h("div", { class: "small" }), upProg = h("div", {});
+  const upInput = h("input", { type: "file", multiple: true, accept: "image/*,video/*", class: "hidden",
+    onchange: e => { const files = [...e.target.files]; e.target.value = ""; uploadHere(files); } });
+  /** Put a library picture or video on the design (the same as clicking it in the Media tab). */
+  function placeMedia(m) {
+    const b = isSel("block") && L.text.blocks[sel.i].kind === "image" ? L.text.blocks[sel.i] : null;
+    if (m.kind === "video") return addVideo(m);
+    if (b && chainNext) return addAfter(b, m);
+    if (m.category === "background") return addBackground(m);
+    return addBlock({ kind: "image", mediaId: m.id, image: { src: m.src, name: m.name }, w: m.category === "shape" ? 20 : 30, x: 35, y: 30, text: "", fx: picFx.fx, fxColor: picFx.fxColor });
+  }
+  async function uploadHere(files) {
+    if (uploading || !files.length) return;
+    const ok = files.filter(f => /^(image|video)\//.test(f.type));
+    if (!ok.length) return fail(new Error("Choose pictures or videos (JPG, PNG, GIF, WebP, MP4, WebM, MOV)."));
+    if (ok.length > 20) return fail(new Error("Upload up to 20 files at a time."));
+    uploading = true;
+    upLabel.textContent = "Uploading " + ok.length + " file(s)…"; upProg.style.width = "0%";
+    drawSide();
+    try {
+      // On a picture category (Backgrounds, PNG files, Shapes), new pictures go into that category.
+      const cat = PICTURE_CATS.some(([k]) => k === edCat) ? edCat : null;
+      const added = await uploadMediaFiles(ok, { category: cat, onProgress: p => { upProg.style.width = p + "%"; upLabel.textContent = "Uploading… " + p + "%"; } });
+      uploading = false;
+      media.unshift(...added);
+      images.unshift(...added.filter(m => m.kind === "image"));
+      if (edCat !== "all" && !added.some(m => m.category === edCat)) edCat = "all";
+      if (added.length === 1) { placeMedia(added[0]); toast("Uploaded and placed on the screen. It's in the Media library too."); }
+      else toast("Uploaded " + added.length + " file(s). Click one to place it on the screen.");
+      drawSide();
+    } catch (e) { uploading = false; drawSide(); fail(e); }
+  }
+  side.addEventListener("dragover", e => { if (tab !== "media" || !e.dataTransfer.types.includes("Files")) return; e.preventDefault(); side.classList.add("drop-over"); });
+  side.addEventListener("dragleave", e => { if (!side.contains(e.relatedTarget)) side.classList.remove("drop-over"); });
+  side.addEventListener("drop", e => {
+    side.classList.remove("drop-over");
+    if (tab !== "media" || !e.dataTransfer.files.length) return;
+    e.preventDefault(); uploadHere([...e.dataTransfer.files]);
+  });
   function looksFields(b, title, after) {
     const on = b.fx && b.fx !== "none";
     const done = () => { if (after) after(); change(); };
@@ -2789,6 +2886,10 @@ async function renderLayers(main, id, kind) {
     const kids = [];
     if (tab === "media") {
       const b = isSel("block") && L.text.blocks[sel.i].kind === "image" ? L.text.blocks[sel.i] : null;
+      kids.push(h("div", { class: "ed-upload" },
+        h("button", { type: "button", class: "primary small", disabled: uploading, onclick: () => upInput.click() }, "⬆ Upload from computer"),
+        h("div", { class: "small muted" }, uploading ? "" : "or drag pictures and videos here"),
+        uploading ? h("div", { class: "ed-upload-prog" }, upLabel, h("div", { class: "progress" }, upProg)) : null, upInput));
       if (b) kids.push(h("div", { class: "sub-item" }, h("div", { class: "layer-head" }, h("strong", { class: "small" }, "Selected picture"),
         h("button", { type: "button", class: "small", onclick: () => { sel = null; select(null); drawSide(); } }, "Unselect")), looksFields(b), timingFields(b)));
       else kids.push(h("div", { class: "sub-item" }, looksFields(picFx, "Picture effect (all pictures)", () =>
@@ -2803,12 +2904,9 @@ async function renderLayers(main, id, kind) {
       const catImgs = edCat === "all" ? pics : pics.filter(m => m.category === edCat);
       if (edCat === "video") kids.push(h("p", { class: "small muted", style: "margin:0 0 .4rem" }, isWall ? "A video can go anywhere on the wall, even across the TVs: they all keep it in step." : "Tap a video to put it on the screen. It loops; size it with the dots."));
       if (edCat === "background") kids.push(h("p", { class: "small muted", style: "margin:0 0 .4rem" }, "A background fills the screen, behind all the other pictures and text."));
-      kids.push(catImgs.length ? h("div", { class: "ed-imgs" }, catImgs.map(m => h("button", { type: "button", title: m.name,
-        onclick: () => m.kind === "video" ? addVideo(m) : b && chainNext ? addAfter(b, m) : m.category === "background" ? addBackground(m)
-          : addBlock({ kind: "image", mediaId: m.id, image: { src: m.src, name: m.name }, w: m.category === "shape" ? 20 : 30, x: 35, y: 30, text: "", fx: picFx.fx, fxColor: picFx.fxColor }) },
+      kids.push(catImgs.length ? h("div", { class: "ed-imgs" }, catImgs.map(m => h("button", { type: "button", title: m.name, onclick: () => placeMedia(m) },
         m.kind === "video" ? h("span", { class: "ed-vthumb" }, h("video", { src: m.src + "#t=1", muted: true, preload: "metadata" }), h("span", {}, "🎬")) : h("img", { src: m.src, alt: m.name, loading: "lazy" }))))
-        : images.length ? h("p", { class: "small" }, "Nothing here yet. ", h("a", { href: base() + "/media", onclick: () => { state.libTab = edCat; } }, "Add some in the Media library"), ".")
-        : h("p", { class: "small" }, "No pictures yet. ", h("a", { href: base() + "/media" }, "Upload some in the Media library"), "."));
+        : h("p", { class: "small" }, pics.length ? "Nothing in this category yet. Upload some with the button above." : "No pictures yet. Upload some with the button above."));
       kids.push(h("p", { class: "small muted" }, "For pictures that take turns, add them one after another (keep a picture selected and tap the next one)."));
     } else if (tab === "widgets") {
       const b = isSel("block") && L.text.blocks[sel.i].kind === "widget" ? L.text.blocks[sel.i] : null;
@@ -3417,17 +3515,24 @@ async function renderLayers(main, id, kind) {
   }
 
   // ---------- save ----------
-  const saveBtn = h("button", { class: "primary", onclick: async () => {
+  /** Saves the design. leaving = we're going to another page: no reload, the caller shows the message. Throws on failure. */
+  async function saveDesign(leaving) {
+    finishTyping();
     saveBtn.disabled = true;
     try {
       const saved = await api("PUT", path + "/layers", isSlide ? { layers: L, bg: slideBg } : L);
       dirty = false; saveBtn.textContent = "Saved";
+      if (leaving) return;
       if (undo) { undo = null; if (tab === "templates" || tab === "ai") drawSide(); }
       toast(isWall ? "Wall design saved. Its screens update within 30 seconds." : isSlide ? "Slide saved. Screens playing it update within 30 seconds." : isCh ? "Layers saved. Every screen on this channel updates within 30 seconds." : "Layers saved. The screen updates within 30 seconds.");
       // The server drops empty text and unknown pictures: reload if it changed anything we show.
       if (saved.text.blocks.length !== L.text.blocks.length || saved.specials.items.length !== L.specials.items.length) route();
-    } catch (e) { fail(e); } finally { saveBtn.disabled = false; }
-  } }, "Save");
+    } finally { saveBtn.disabled = false; }
+  }
+  const saveBtn = h("button", { class: "primary", onclick: () => saveDesign(false).catch(fail) }, "Save");
+  // Leaving with unsaved changes: ask, or save on its own when this is ticked (remembered in this browser).
+  const autoBox = h("label", { class: "small ed-autosave", title: "When you go to another page with unsaved changes, save them without asking." },
+    h("input", { type: "checkbox", checked: autoSaveOn(), onchange: e => setAutoSave(e.target.checked) }), "Save automatically when I leave");
 
   const onKey = e => {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || "") || e.target.isContentEditable || document.querySelector("dialog[open]")) return;
@@ -3459,8 +3564,8 @@ async function renderLayers(main, id, kind) {
   document.addEventListener("keydown", onKey);
 
   main.replaceChildren(
-    h("a", { href: isSlide ? (state.slideBack || base() + "/widgets") : base() + path, class: "back", onclick: e => { if (dirty && !confirm("Leave without saving your changes?")) e.preventDefault(); } }, "← " + (isSlide ? "Back" : s.name)),
-    pageHead("Design", (isCh ? "Channel " : isSlide ? "Slide " : isWall ? "Video wall " + wallSize(s) + " · " : "") + s.name + " · " + clientName(), saveBtn),
+    h("a", { href: isSlide ? (state.slideBack || base() + "/widgets") : base() + path, class: "back" }, "← " + (isSlide ? "Back" : s.name)),
+    pageHead("Design", (isCh ? "Channel " : isSlide ? "Slide " : isWall ? "Video wall " + wallSize(s) + " · " : "") + s.name + " · " + clientName(), autoBox, saveBtn),
     h("div", { class: "ed" },
       toolbar, side,
       h("div", { class: "card ed-stage" }, holBar, gBar, zoomBox,
@@ -3468,8 +3573,11 @@ async function renderLayers(main, id, kind) {
       timeline));
   drawToolbar(); drawSide(); drawTimeline(); drawVideo(true); renderOverlay(); drawGuides(); drawEditBtns(); applyHide();
   window.onbeforeunload = () => (dirty ? true : undefined);
+  state.leaveGuard = { isDirty: () => dirty, save: leaving => saveDesign(leaving) };
+  const myHash = location.hash;
   // Stop the preview animations when leaving the page.
   const stop = () => {
+    if (location.hash === myHash) return; // still here (e.g. "Keep editing" on unsaved changes)
     // Leaving the design: the page goes back to normal (the choice is remembered for next time).
     document.documentElement.classList.remove("ed-hide-nav", "ed-roomy"); window.removeEventListener("wheel", onWheel);
     finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", stop); };
@@ -3704,6 +3812,29 @@ async function shapeDialog() {
   if (r) { toast("Shape added. Use it in the designer's Media tab."); route(); }
 }
 
+/**
+ * Uploads pictures/videos from the computer into the current client's media library.
+ * category: put pictures in a library category (background, png, shape…). Resolves with the new media items.
+ */
+function uploadMediaFiles(files, { category = null, onProgress = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    if (category) fd.append("category", category);
+    files.forEach(f => fd.append("files", f));
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/media");
+    for (const [k, v] of Object.entries(scopeHeaders())) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = e => { if (e.lengthComputable && onProgress) onProgress(Math.round(e.loaded / e.total * 100)); };
+    xhr.onload = () => {
+      let d = null; try { d = JSON.parse(xhr.responseText); } catch (_) {}
+      if (xhr.status === 201 && Array.isArray(d)) resolve(d);
+      else reject(new Error((d && d.error) || "Upload failed."));
+    };
+    xhr.onerror = () => reject(new Error("Upload failed: network error."));
+    xhr.send(fd);
+  });
+}
+
 async function renderMedia(main) {
   const media = await api("GET", "/media");
   const tab = state.libTab && MEDIA_TABS.some(([k]) => k === state.libTab) ? state.libTab : "all";
@@ -3719,23 +3850,12 @@ async function renderMedia(main) {
 
   function upload(files) {
     if (!files.length) return;
-    const fd = new FormData();
-    // Uploading from a picture tab (Backgrounds, Shapes…) puts the pictures in that category.
-    if (pictureTab) fd.append("category", tab);
-    files.forEach(f => fd.append("files", f));
     const prog = h("div", {}); const label = h("div", { class: "small" }, "Uploading " + files.length + " file(s)…");
     bar.replaceChildren(label, h("div", { class: "progress" }, prog));
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/media");
-    for (const [k, v] of Object.entries(scopeHeaders())) xhr.setRequestHeader(k, v);
-    xhr.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(e.loaded / e.total * 100); prog.style.width = p + "%"; label.textContent = "Uploading… " + p + "%"; } };
-    xhr.onload = () => {
-      let d = null; try { d = JSON.parse(xhr.responseText); } catch (_) {}
-      if (xhr.status === 201) { toast("Uploaded " + d.length + " file(s)."); route(); }
-      else { bar.replaceChildren(); fail(new Error((d && d.error) || "Upload failed.")); }
-    };
-    xhr.onerror = () => { bar.replaceChildren(); fail(new Error("Upload failed: network error.")); };
-    xhr.send(fd);
+    // Uploading from a picture tab (Backgrounds, Shapes…) puts the pictures in that category.
+    uploadMediaFiles(files, { category: pictureTab ? tab : null, onProgress: p => { prog.style.width = p + "%"; label.textContent = "Uploading… " + p + "%"; } })
+      .then(d => { toast("Uploaded " + d.length + " file(s)."); route(); })
+      .catch(e => { bar.replaceChildren(); fail(e); });
   }
   const addWeb = async () => {
     const r = await dialog("Add a web page", h("div", {},

@@ -675,3 +675,10 @@ html.ed-hide-nav .layout > .nav { display: none; }
 .tl-clip.tl-scene.sel { box-shadow: 0 0 0 2px var(--accent); }
 .tl-clip.tl-scene-tr { z-index: 2; text-align: center; min-width: 14px; }
 .tl-clip.tl-scenelocked { opacity: .45; cursor: not-allowed; filter: grayscale(.5); }
+/* Designer Media tab: upload from the computer */
+.ed-upload { border: 2px dashed var(--border); border-radius: var(--radius); padding: .6rem; margin: .5rem 0; display: flex; flex-direction: column; align-items: center; gap: .3rem; text-align: center; }
+.ed-upload .ed-upload-prog { width: 100%; }
+.ed-side.drop-over .ed-upload { border-color: var(--accent); background: var(--accent-soft); }
+.ed-side.drop-over { outline: 2px dashed var(--accent); outline-offset: -4px; }
+/* Designer: "Save automatically when I leave" next to Save */
+.ed-autosave { display: inline-flex; align-items: center; gap: .4rem; font-weight: 400; margin: 0 .5rem 0 0; cursor: pointer; color: var(--muted); }
