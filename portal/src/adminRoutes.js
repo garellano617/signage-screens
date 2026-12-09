@@ -1355,28 +1355,50 @@ router.post("/apk", auth.requireStaff, auth.requireAdmin, apkUpload.single("file
 // ---------- layout templates and the AI designer ----------
 const ai = require("./ai");
 const { TEMPLATES } = require("./templates");
-// Ready-made templates, plus designs saved as templates: the client's own and the ones shared with every client.
+// Two kinds of templates:
+// - global (every client): the ready-made ones plus designs your team's admins saved for everyone (customer_id NULL);
+// - a client's own: designs saved as templates for that client.
+// Only your team's admins add or remove global templates (ready-made ones are hidden, and can be brought back).
 function savedTemplateOut(t, req) {
   const layers = parseLayers(t.layers_json);
   return {
     id: "saved-" + t.id, savedId: t.id, name: t.name, description: t.description,
-    category: t.customer_id ? "My templates" : "Shared templates",
-    shared: !t.customer_id, canDelete: req.isStaff || (!!t.customer_id && t.customer_id === req.cid),
+    category: t.customer_id ? "My templates" : "Global templates",
+    shared: !t.customer_id, global: !t.customer_id,
+    canDelete: t.customer_id ? req.isStaff || t.customer_id === req.cid : globalAdmin(req),
     // Shared templates keep global pictures only (clientImage(null) = global media).
     layers: withImages(layers, clientImage(t.customer_id || null), clientWidget(t.customer_id || null), clientVideo(t.customer_id || null))
   };
 }
+const hiddenBuiltIns = () => new Set(all("SELECT id FROM hidden_templates").map(r => r.id));
 router.get("/layer-templates", (req, res) => {
   const saved = all("SELECT * FROM saved_templates WHERE customer_id IS NULL OR customer_id = ? ORDER BY customer_id IS NULL, name COLLATE NOCASE", req.cid || -1);
-  res.json([...saved.map(t => savedTemplateOut(t, req)), ...TEMPLATES]);
+  const hidden = hiddenBuiltIns(), admin = globalAdmin(req);
+  const builtIn = TEMPLATES.filter(t => !hidden.has(t.id)).map(t => ({ ...t, global: true, builtIn: true, canDelete: admin }));
+  // Admins also get the removed ready-made ones, to bring them back.
+  const removed = admin ? TEMPLATES.filter(t => hidden.has(t.id)).map(t => ({ id: t.id, name: t.name, category: t.category })) : [];
+  res.json(req.query.withRemoved === "1" ? { templates: [...saved.map(t => savedTemplateOut(t, req)), ...builtIn], removed } : [...saved.map(t => savedTemplateOut(t, req)), ...builtIn]);
+});
+// Remove a ready-made template from the global templates (admins), or bring it back.
+router.delete("/layer-templates/builtin/:id", (req, res) => {
+  if (!globalAdmin(req)) throw new HttpError(403, "Only your team's admins can remove global templates.");
+  if (!TEMPLATES.some(t => t.id === req.params.id)) throw notFound("Template");
+  run("INSERT OR IGNORE INTO hidden_templates (id, hidden_at) VALUES (?, ?)", req.params.id, now());
+  res.json({ ok: true });
+});
+router.post("/layer-templates/builtin/:id/restore", (req, res) => {
+  if (!globalAdmin(req)) throw new HttpError(403, "Only your team's admins can change global templates.");
+  run("DELETE FROM hidden_templates WHERE id = ?", req.params.id);
+  res.json({ ok: true });
 });
 
-/** Save a design as a template: for this client, or (staff) shared with every client. Shared ones drop the client's pictures. */
+/** Save a design as a template: for this client, or (your team's admins) global for every client. Global ones drop the client's own pictures. */
 router.post("/layer-templates", (req, res) => {
   const b = req.body || {};
   const name = str(b.name, 60, "Name");
   if (!name) throw bad("Give the template a name.");
-  const shared = req.isStaff && !!b.shared;
+  const shared = !!(b.global || b.shared);
+  if (shared && !globalAdmin(req)) throw new HttpError(403, "Only your team's admins can add global templates.");
   const cid = shared ? null : targetCustomer(req);
   // Shared templates keep only global pictures and videos: a client's own pictures stay private.
   let layers = sanitizeLayers(b.layers, clientMedia(shared ? null : cid));
@@ -1394,7 +1416,8 @@ router.post("/layer-templates", (req, res) => {
 
 router.delete("/layer-templates/:id", (req, res) => {
   const t = get("SELECT * FROM saved_templates WHERE id = ?", intId(req.params.id));
-  if (!t || !(req.isStaff || (t.customer_id && t.customer_id === req.cid))) throw notFound("Template");
+  if (!t || !(t.customer_id ? req.isStaff || t.customer_id === req.cid : req.isStaff)) throw notFound("Template");
+  if (!t.customer_id && !globalAdmin(req)) throw new HttpError(403, "Only your team's admins can remove global templates.");
   run("DELETE FROM saved_templates WHERE id = ?", t.id);
   res.json({ ok: true });
 });

@@ -691,3 +691,9 @@ html.ed-hide-nav .layout > .nav { display: none; }
 .scope-note { margin: -.25rem 0 .75rem; }
 .ed-imgs .ed-global { position: relative; }
 .ed-imgs .ed-global::after { content: "🌐"; position: absolute; top: 2px; right: 2px; font-size: .75rem; line-height: 1; background: rgba(255,255,255,.85); border-radius: 50%; padding: 1px; }
+/* Designer Templates tab: this client's / global choice */
+.ed-scope { margin: 0 0 .5rem; }
+.ed-scope button { padding: .45rem .6rem; }
+.tpl-where { display: grid; gap: .4rem; margin-top: .5rem; }
+.tpl-where .check-row { align-items: flex-start; }
+.tpl-removed .layer-head { padding: .2rem 0; border-top: 1px solid var(--border); }

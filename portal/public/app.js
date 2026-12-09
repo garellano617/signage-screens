@@ -1243,8 +1243,11 @@ const snapH = v => Math.round(v * 2) / 2;
 async function renderLayers(main, id, kind) {
   const isCh = kind === "channel", isSlide = kind === "slide", isWall = kind === "wall";
   const path = (isCh ? "/channels/" : isSlide ? "/slides/" : isWall ? "/walls/" : "/screens/") + id;
+  // Templates: global ones (every client) and this client's own. Admins also get the removed ready-made ones (to bring back).
+  let removedTpl = [];
+  const loadTemplates = () => api("GET", "/layer-templates?withRemoved=1").then(r => { removedTpl = r.removed || []; return r.templates; });
   let [s, media, templates, aiStatus] = await Promise.all([api("GET", path), api("GET", "/media"),
-    api("GET", "/layer-templates").catch(() => []), api("GET", "/ai/status").catch(() => ({ enabled: false }))]);
+    loadTemplates().catch(() => []), api("GET", "/ai/status").catch(() => ({ enabled: false }))]);
   if (!isCh && s.channelId) {
     // This screen's layers come from its channel.
     main.replaceChildren(h("a", { href: base() + "/screens/" + id, class: "back" }, "← " + s.name),
@@ -2703,6 +2706,8 @@ async function renderLayers(main, id, kind) {
   const firstPic = L.text.blocks.find(x => x.kind === "image" && x.fx && x.fx !== "none");
   const picFx = { kind: "image", fx: firstPic ? firstPic.fx : "none", fxColor: firstPic ? firstPic.fxColor : "#facc15" };
   let thumbs = [], undo = null, aiBusy = false, aiNote = "", aiPrompt = "", edCat = "all";
+  // Templates tab: this client's own templates, or global ones (starts on the client's if it has any).
+  let tplScope = templates.some(tp => !tp.global) ? "mine" : "global";
   const LAYER_KEYS = ["video", "specials", "text", "effects"];
   /** Replace the whole design (template or AI). The previous one is kept for Undo until saved or replaced again. */
   function applyDesign(next, label) {
@@ -2721,23 +2726,39 @@ async function renderLayers(main, id, kind) {
       } }, "Undo"));
   }
   async function saveAsTemplate() {
+    const where = (v, title, sub, on) => h("label", { class: "check-row" }, h("input", { type: "radio", name: "where", value: v, checked: on }),
+      h("span", {}, h("strong", {}, title), h("div", { class: "small muted" }, sub)));
     const r = await dialog("Save as template",
       h("div", {}, field("Template name", h("input", { name: "name", required: true, maxlength: 60, placeholder: "e.g. Lunch specials" })),
         field("Description (optional)", h("input", { name: "description", maxlength: 200, placeholder: "What it's for" })),
-        isStaff() ? h("label", { class: "check-row" }, h("input", { type: "checkbox", name: "shared" }), "Share with all clients (their pictures are left out)") : null,
+        globalAdmin() ? h("div", { class: "tpl-where" },
+          where("mine", "📁 " + clientName() + " templates", "Only this client sees it.", tplScope !== "global"),
+          where("global", "🌐 Global templates", "Every client sees it. This client's own pictures are left out; global pictures stay.", tplScope === "global")) : null,
         h("p", { class: "small muted", style: "margin:.5rem 0 0" }, "Saves the layers as they are now (text, pictures, specials, effects, timing). The screen itself doesn't change.")),
-      { submit: "Save template", onSubmit: f => api("POST", "/layer-templates", { name: f.get("name"), description: f.get("description"), shared: f.get("shared") === "on", layers: L }) });
+      { submit: "Save template", onSubmit: f => api("POST", "/layer-templates", { name: f.get("name"), description: f.get("description"), global: f.get("where") === "global", layers: L }) });
     if (!r) return;
-    templates = await api("GET", "/layer-templates").catch(() => templates);
-    tab = "templates"; drawSide();
-    toast("Saved as template “" + r.name + "”. It's in the Templates tab" + (r.shared ? " for every client." : "."));
+    templates = await loadTemplates().catch(() => templates);
+    tab = "templates"; tplScope = r.global ? "global" : "mine"; drawSide();
+    toast("Saved as template “" + r.name + "”. It's in " + (r.global ? "Global templates, for every client." : clientName() + " templates."));
   }
   function templatesPanel() {
+    const mineT = templates.filter(tp => !tp.global), globalT = templates.filter(tp => tp.global);
+    const isG = tplScope === "global";
+    const pick = v => { tplScope = v; drawSide(); };
     const out = [undoBar(),
       h("button", { type: "button", class: "primary", style: "width:100%;margin-bottom:.6rem", onclick: saveAsTemplate }, "💾 Save this design as a template"),
-      h("p", { class: "small muted" }, "Pick a design to start from, then change the words, colors and positions.")];
+      h("div", { class: "scope-tabs ed-scope", role: "tablist", "aria-label": "Which templates" },
+        h("button", { type: "button", role: "tab", class: isG ? "" : "on", "aria-selected": String(!isG), onclick: () => pick("mine") },
+          h("strong", {}, "📁 " + clientName()), h("span", { class: "small" }, "This client · " + mineT.length)),
+        h("button", { type: "button", role: "tab", class: isG ? "on" : "", "aria-selected": String(isG), onclick: () => pick("global") },
+          h("strong", {}, "🌐 Global"), h("span", { class: "small" }, "All clients · " + globalT.length))),
+      h("p", { class: "small muted" }, isG
+        ? "Templates every client can use. " + (globalAdmin() ? "As an admin you can add them (💾 Save → Global) and remove them (×)." : "Pick one to start from, then change the words, colors and positions.")
+        : "Templates saved for this client only. Pick one to start from, then change the words, colors and positions.")];
+    const shownT = isG ? globalT : mineT;
+    if (!shownT.length) out.push(h("div", { class: "sub-item small" }, isG ? "No global templates." : "No templates for this client yet. Make a design, then tap 💾 Save this design as a template."));
     const byCat = {};
-    templates.forEach(tp => (byCat[tp.category] = byCat[tp.category] || []).push(tp));
+    shownT.forEach(tp => (byCat[tp.category] = byCat[tp.category] || []).push(tp));
     for (const [cat, list] of Object.entries(byCat)) {
       out.push(h("div", { class: "small muted ed-cat" }, cat));
       out.push(h("div", { class: "ed-templates" }, list.map(tp => {
@@ -2756,13 +2777,27 @@ async function renderLayers(main, id, kind) {
           toast("Template applied. Change the words, then save.");
         } }, box, h("strong", { class: "small" }, tp.name), fx ? h("span", { class: "small muted" }, " · " + fx) : null);
         if (!tp.canDelete) return btn;
-        // Saved templates can be deleted.
-        return h("div", { class: "ed-template-wrap" }, btn, h("button", { type: "button", class: "ed-template-del", title: "Delete this template", onclick: async () => {
-          if (!await confirmDlg("Delete the template “" + tp.name + "”?", tp.shared ? "It disappears for every client. Screens that used it keep their design." : "Screens that used it keep their design.", "Delete")) return;
-          try { await api("DELETE", "/layer-templates/" + tp.savedId); templates = templates.filter(x => x.id !== tp.id); drawSide(); toast("Template deleted."); } catch (e) { fail(e); }
+        // Saved templates can be deleted; admins remove ready-made ones from the global templates (and can bring them back).
+        return h("div", { class: "ed-template-wrap" }, btn, h("button", { type: "button", class: "ed-template-del", title: tp.builtIn ? "Remove from global templates" : "Delete this template", "aria-label": tp.builtIn ? "Remove from global templates" : "Delete this template", onclick: async () => {
+          const msg = tp.builtIn ? "It disappears for every client. Screens that used it keep their design. You can bring it back at the bottom of Global templates."
+            : tp.global ? "It disappears for every client. Screens that used it keep their design." : "Screens that used it keep their design.";
+          if (!await confirmDlg((tp.builtIn ? "Remove the template “" : "Delete the template “") + tp.name + "”?", msg, tp.builtIn ? "Remove" : "Delete")) return;
+          try {
+            await api("DELETE", tp.builtIn ? "/layer-templates/builtin/" + tp.id : "/layer-templates/" + tp.savedId);
+            templates = templates.filter(x => x.id !== tp.id);
+            if (tp.builtIn) removedTpl.push({ id: tp.id, name: tp.name, category: tp.category });
+            drawSide(); toast(tp.builtIn ? "Removed from global templates." : "Template deleted.");
+          } catch (e) { fail(e); }
         } }, "×"));
       })));
     }
+    if (isG && globalAdmin() && removedTpl.length) out.push(h("div", { class: "sub-item tpl-removed" },
+      h("strong", { class: "small" }, "Removed ready-made templates"),
+      h("p", { class: "small muted", style: "margin:.2rem 0 .4rem" }, "Clients don't see these. Bring one back to show it again."),
+      removedTpl.map(t => h("div", { class: "layer-head" }, h("span", { class: "small" }, t.name + " · " + t.category),
+        h("button", { type: "button", class: "small", onclick: async () => {
+          try { await api("POST", "/layer-templates/builtin/" + t.id + "/restore"); templates = await loadTemplates(); drawSide(); toast("“" + t.name + "” is back in global templates."); } catch (e) { fail(e); }
+        } }, "Bring back")))));
     return out;
   }
   const AI_EXAMPLES = ["Taco Tuesday: 3 tacos and a drink for $7.99, festive look",
@@ -3726,7 +3761,7 @@ async function renderPlaylist(main, id) {
       ...list2.map(tp => h("div", { class: "pick", title: "Add as a slide", onclick: () => addTemplate(tp) },
         thumb({ kind: "widget", widget: { type: "design", config: { bg: "#0f172a", layers: tp.layers } } }, "mini"),
         h("div", { class: "info", style: "flex:1;min-width:0" }, h("div", { class: "small", style: "font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, tp.name),
-          h("div", { class: "small muted", style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, tp.savedId ? (tp.shared ? "Shared template" : "My template") : tp.category || "Template")),
+          h("div", { class: "small muted", style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, tp.global ? "🌐 Global" + (tp.builtIn ? " · " + tp.category : "") : "📁 " + clientName() + " template")),
         h("span", { class: "btn small" }, "+ Add"))));
     if (!list2.length) picker.append(h("p", { class: "muted small" }, templates.length ? "No templates match." : "No templates."));
   };

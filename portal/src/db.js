@@ -284,6 +284,9 @@ CREATE TABLE IF NOT EXISTS saved_templates (
 );
 `);
 
+// Ready-made (built-in) templates your team's admins removed from the global templates (they can bring them back).
+db.exec("CREATE TABLE IF NOT EXISTS hidden_templates (id TEXT PRIMARY KEY, hidden_at INTEGER NOT NULL)");
+
 // AI help questions per login per day (each one costs money, so there's a daily limit).
 db.exec(`
 CREATE TABLE IF NOT EXISTS ai_help_usage (

@@ -1059,7 +1059,8 @@ test("designs saved as templates: per client with pictures, or shared without", 
   assert.equal(mine.body.category, "My templates");
   assert.equal(mine.body.layers.text.blocks[1].image.name, "A logo");
   const shared = (await call("POST", "/api/layer-templates", { name: "Shared lunch", shared: true, layers })).body;
-  assert.equal(shared.category, "Shared templates");
+  assert.equal(shared.category, "Global templates");
+  assert.equal(shared.global, true);
   assert.equal(shared.layers.text.blocks.length, 1, "pictures left out");
   assert.equal(shared.layers.effects.mediaId, null);
   let list = (await call("GET", "/api/layer-templates")).body;
@@ -1783,5 +1784,50 @@ test("global media: staff admins upload it, every client can use it, nobody else
   const after = (await call("GET", "/api/media")).body.find(m => m.id === g.body[0].id);
   assert.equal(after.global, true);
   assert.equal(after.customerId, null);
+  cookie = ""; scopeId = null;
+});
+
+test("global templates: only staff admins add or remove them; ready-made ones can be removed and brought back", async () => {
+  cookie = ""; scopeId = null;
+  await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
+  const C = (await call("POST", "/api/customers", { name: "Tpl Glob Cafe" })).body;
+  scopeId = C.id;
+  const layers = { text: { enabled: true, blocks: [{ kind: "text", text: "Hello" }] } };
+  const g = await call("POST", "/api/layer-templates", { name: "Global hello", global: true, layers });
+  assert.equal(g.status, 201);
+  assert.equal(g.body.global, true);
+  const mine = (await call("POST", "/api/layer-templates", { name: "Cafe hello", layers })).body;
+  assert.equal(mine.global, false);
+  // Admin removes a ready-made one: gone from the list, listed as removed for admins.
+  assert.equal((await call("DELETE", "/api/layer-templates/builtin/menu-board")).status, 200);
+  let r = (await call("GET", "/api/layer-templates?withRemoved=1")).body;
+  assert.ok(!r.templates.some(t => t.id === "menu-board"));
+  assert.deepEqual(r.removed.map(t => t.id), ["menu-board"]);
+  assert.ok(r.templates.filter(t => t.builtIn).every(t => t.global && t.canDelete));
+  // Logins that aren't your team's admins.
+  const pw = "tplglob-pass-1";
+  assert.ok((await call("POST", "/api/users", { email: "tglc@test.local", password: pw, role: "admin", customerId: C.id })).status < 300);
+  scopeId = null;
+  assert.ok((await call("POST", "/api/users", { email: "tgle@test.local", password: pw, role: "editor" })).status < 300);
+  for (const email of ["tglc@test.local", "tgle@test.local"]) {
+    cookie = ""; scopeId = email === "tgle@test.local" ? C.id : null;
+    await call("POST", "/api/auth/login", { email, password: pw });
+    const list = (await call("GET", "/api/layer-templates?withRemoved=1")).body;
+    assert.ok(list.templates.some(t => t.name === "Global hello" && !t.canDelete), email + " sees the global one, can't delete it");
+    assert.ok(list.templates.some(t => t.name === "Cafe hello" && t.canDelete), email + " can delete the client's own");
+    assert.ok(!list.templates.some(t => t.id === "menu-board"), email + ": removed ready-made one is gone");
+    assert.deepEqual(list.removed, [], email + ": no removed list");
+    assert.equal((await call("POST", "/api/layer-templates", { name: "x", global: true, layers })).status, 403, email + " can't add global");
+    assert.ok([403, 404].includes((await call("DELETE", "/api/layer-templates/" + g.body.savedId)).status), email + " can't delete global");
+    assert.equal((await call("DELETE", "/api/layer-templates/builtin/daily-deal")).status, 403, email + " can't remove ready-made");
+    assert.equal((await call("POST", "/api/layer-templates/builtin/menu-board/restore")).status, 403, email + " can't bring back");
+  }
+  // The admin brings it back and deletes the global one.
+  cookie = ""; scopeId = C.id;
+  await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
+  assert.equal((await call("POST", "/api/layer-templates/builtin/menu-board/restore")).status, 200);
+  assert.ok((await call("GET", "/api/layer-templates")).body.some(t => t.id === "menu-board"));
+  assert.equal((await call("DELETE", "/api/layer-templates/" + g.body.savedId)).status, 200);
+  assert.equal((await call("DELETE", "/api/layer-templates/builtin/nope")).status, 404);
   cookie = ""; scopeId = null;
 });
