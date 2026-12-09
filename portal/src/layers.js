@@ -17,7 +17,22 @@ const num = (v, min, max, d) => { const n = Math.round(Number(v)); return Number
 const numf = (v, min, max, d) => { const n = Math.round(Number(v) * 10) / 10; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 const num2 = (v, min, max, d) => { const n = Math.round(Number(v) * 100) / 100; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 const FONTS = ["sans", "serif", "condensed", "mono", "script", "anton", "bebas", "oswald", "archivo", "slab", "abril", "bungee", "titan", "luckiest", "bangers", "righteous", "lobster", "pacifico", "marker"];
-const MAX_BLOCKS = 30;
+// (several scenes can share one design, so a little more room than one screenful needs)
+const MAX_BLOCKS = 60;
+// Scenes: finished designs playing one after another on the timeline, with a transition between them.
+const SCENE_TRANSITIONS = ["fade", "cut", "pushl", "pushr", "pushu", "pushd", "zoomin", "zoomout", "flip", "spin", "pop"];
+function sanitizeScenes(a) {
+  const seen = new Set();
+  return (Array.isArray(a) ? a : []).filter(x => x && typeof x === "object" && !Array.isArray(x)).slice(0, 20).map((x, k) => ({
+    id: num(x.id, 1, 999, k + 1),
+    name: clip(x.name, 40) || "Scene " + (k + 1),
+    // Whole seconds, so the timeline length (their sum) stays a whole number too.
+    len: num(x.len, 1, 600, 10),
+    tr: pick(x.tr, SCENE_TRANSITIONS, "fade"),
+    td: numf(x.td, 0.2, 5, 1),
+    locked: !!x.locked
+  })).filter(x => !seen.has(x.id) && seen.add(x.id));
+}
 // How a text or picture comes in and goes out. small = small to big on the way in, big to small on the way out; big = the opposite.
 // Looks for a text or picture: glow, neon glow (flickers a little), shadow, shine (a light sweeps across), grow (gentle pulse).
 const TEXT_FX = ["none", "glow", "neon", "shadow", "shine", "grow"];
@@ -130,7 +145,10 @@ function sanitizeLayers(input, checkImage) {
       end: time(x && x.end)
     };
   }).filter(x => x.title || x.price || x.description || x.mediaId);
-  const cycle = num(tx.cycle, 0, 3600, 0);
+  const scenes = sanitizeScenes(tx.scenes);
+  // With scenes, the timeline is exactly as long as all of them together.
+  const cycle = scenes.length ? Math.min(3600, Math.max(5, scenes.reduce((a, x) => a + x.len, 0))) : num(tx.cycle, 0, 3600, 0);
+  const sceneIds = new Set(scenes.map(x => x.id));
   const blocks = (Array.isArray(tx.blocks) ? tx.blocks : []).slice(0, MAX_BLOCKS).map((raw, index) => {
     const b = raw && typeof raw === "object" ? raw : {};
     const kind = b.kind === "image" ? "image" : b.kind === "shape" ? "shape" : b.kind === "widget" ? "widget" : b.kind === "video" ? "video" : "text";
@@ -183,6 +201,11 @@ function sanitizeLayers(input, checkImage) {
       track: num(b.track, 0, 49, Math.min(49, index)),
       // Locked group (0 = none): the timeline moves and stretches the group's bars together.
       grp: num(b.grp, 0, 999, 0),
+      // Scene it belongs to (0 = none), and whether it starts / ends with its scene (then the scene sets its times
+      // and its entrance / exit, which is how the TV plays the transition between scenes).
+      sc: sceneIds.has(Number(b.sc)) ? Number(b.sc) : 0,
+      sIn: sceneIds.has(Number(b.sc)) && !!b.sIn,
+      sOut: sceneIds.has(Number(b.sc)) && !!b.sOut,
       // Spacing (text): letter spacing in em and line spacing (0 = normal) for the whole text; letter spacing for
       // parts (character positions s..e) and line spacing per line (null = the text's own).
       ls: kind === "text" ? numf(b.ls, -0.2, 2, 0) : 0,
@@ -230,6 +253,7 @@ function sanitizeLayers(input, checkImage) {
       // Text timing repeats every `cycle` seconds (0 = every block shows all the time).
       cycle,
       blocks,
+      scenes,
       ticker: {
         enabled: !!tk.enabled,
         text: clip(tk.text, 1000),

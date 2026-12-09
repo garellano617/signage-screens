@@ -1308,6 +1308,8 @@ async function renderLayers(main, id, kind) {
     // Previewing a holiday with a picture: the design's own background is hidden, as on the TV. (A class, not
     // style.visibility: the timeline's playback sets that on every timed item and would show it again.)
     node.classList.toggle("ed-hol-hidden", !!(pvHoliday && pvHoliday.mediaId && Holidays.isBackground(b)));
+    // In a locked (finished) scene: shown, but not clickable.
+    if (sceneLockedB(b)) { node.style.pointerEvents = "none"; node.classList.remove("ed-selected"); return; }
     if (b.locked) {
       node.style.pointerEvents = "none"; node.classList.toggle("ed-selected", isSelB(i));
       return;
@@ -1395,7 +1397,40 @@ async function renderLayers(main, id, kind) {
     placeFrame();
   }
   const refresh = () => { clearTimeout(rt); rt = setTimeout(renderOverlay, 80); };
-  const change = () => { dirty = true; saveBtn.textContent = "Save changes"; refresh(); drawTimeline(); recordSoon(); };
+  // Scenes (see "scenes" below): the list, where each one starts, which one is at a time, and whether an item's is locked.
+  const scenes = () => (L.text.scenes = L.text.scenes || []);
+  const hasScenes = () => scenes().length > 0;
+  const sceneStart = k => scenes().slice(0, k).reduce((a, x) => a + x.len, 0);
+  const sceneIdx = t => { const list = scenes(); let a = 0; for (let k = 0; k < list.length; k++) { if (t < a + list[k].len) return k; a += list[k].len; } return list.length - 1; };
+  const sceneOf = b => scenes().find(x => x.id === b.sc) || null;
+  const sceneLockedB = b => { const x = b && hasScenes() ? sceneOf(b) : null; return !!(x && x.locked); };
+  /** Puts new items in the scene being shown, and writes each scene's times and transitions into its items. */
+  function fitScenes() {
+    const list = scenes();
+    if (!list.length) return;
+    const cur = list[sceneIdx(playhead)], rr = v => Math.round(v * 10) / 10;
+    let added = 0;
+    L.text.blocks.forEach(b => {
+      if (!b.sc || !list.some(x => x.id === b.sc)) { b.sc = cur.id; added++; if (!b.from && !b.to) { b.sIn = true; b.sOut = true; } }
+    });
+    // Something new was put on a locked scene: unlock it, so the new item can be changed.
+    if (added && cur.locked) { cur.locked = false; setTimeout(() => toast("“" + cur.name + "” was unlocked to add this. Lock it again from the Scenes row when it's finished."), 0); }
+    L.text.cycle = Math.min(3600, Math.max(5, list.reduce((a, x) => a + x.len, 0)));
+    list.forEach((x, k) => {
+      const S = sceneStart(k), E = S + x.len, inn = SCENE_TR[x.tr] || SCENE_TR.fade, next = list[(k + 1) % list.length], out = SCENE_TR[next.tr] || SCENE_TR.fade;
+      const tdIn = Math.min(x.td || 1, x.len / 2), tdOut = Math.min(next.td || 1, x.len / 2);
+      // Into the first scene again (the loop starting over) there's nothing before it to overlap with.
+      const overlap = k > 0 && inn[2] !== "none" ? tdIn : 0;
+      L.text.blocks.forEach(b => {
+        if (b.sc !== x.id) return;
+        if (b.sIn) { b.from = rr(Math.max(0, S - overlap)); b.enter = inn[2]; }
+        if (b.sOut) { b.to = rr(E); b.exit = out[1]; }
+        if (b.sOut && out[1] !== "none") b.td = rr(tdOut); else if (b.sIn && inn[2] !== "none") b.td = rr(tdIn);
+        if (b.to && b.to <= b.from) b.to = rr(Math.min(E, b.from + 0.5));
+      });
+    });
+  }
+  const change = () => { fitScenes(); dirty = true; saveBtn.textContent = "Save changes"; refresh(); drawTimeline(); recordSoon(); };
   // ---------- undo / redo, copy / paste, copy / paste the style, duplicate ----------
   // History: a snapshot of the design after each change (typing is grouped: one step per pause). Guides aren't in it.
   const HIST_KEYS = ["video", "background", "specials", "text", "effects", "holidays"];
@@ -1440,7 +1475,7 @@ async function renderLayers(main, id, kind) {
   /** Puts copies on the design, over everything: moved a little (or to the spot that was right-clicked). Groups stay groups. */
   function insertCopies(list, at) {
     if (!list.length) return;
-    if (L.text.blocks.length + list.length > 30) { toast("A design can have up to 30 texts, pictures, shapes and widgets."); return; }
+    if (L.text.blocks.length + list.length > 60) { toast("A design can have up to 60 texts, pictures, shapes and widgets."); return; }
     const free = list.filter(c => typeof c.x === "number");
     let dx = 2, dy = 2 * ratio();
     if (at && free.length) { dx = at.x - Math.min(...free.map(c => c.x)); dy = at.y - Math.min(...free.map(c => c.y)); }
@@ -1448,6 +1483,7 @@ async function renderLayers(main, id, kind) {
     let nextGrp = L.text.blocks.reduce((m, x) => Math.max(m, x.grp || 0), 0);
     const added = list.map(src => {
       const c = JSON.parse(JSON.stringify(src));
+      if (hasScenes() && c.sc !== scenes()[sceneIdx(playhead)].id) { c.sc = 0; c.from = 0; c.to = 0; }
       if (typeof c.x === "number") { c.x = r2(c.x + dx); c.y = r2(c.y + dy); }
       if (c.grp) c.grp = grpMap[c.grp] || (grpMap[c.grp] = ++nextGrp);
       c.track = nextTrack();
@@ -1566,6 +1602,7 @@ async function renderLayers(main, id, kind) {
   // ---------- selection ----------
   // additive: add / remove this item to the multi-selection (a locked group comes along as a whole).
   function select(next, keepTimeline, additive) {
+    if (next && next.type === "block" && sceneLockedB(L.text.blocks[next.i])) { toast("This scene is locked. Tap it on the timeline's Scenes row to unlock it."); return; }
     if (additive && next && next.type === "block") {
       const b = L.text.blocks[next.i], mem = grpOf(b);
       if (!multi.size && isSel("block")) grpOf(L.text.blocks[sel.i]).forEach(x => multi.add(x));
@@ -2612,6 +2649,7 @@ async function renderLayers(main, id, kind) {
   const LAYER_KEYS = ["video", "specials", "text", "effects"];
   /** Replace the whole design (template or AI). The previous one is kept for Undo until saved or replaced again. */
   function applyDesign(next, label) {
+    if (hasScenes()) return applyIntoScene(next, label);
     undo = { layers: JSON.parse(JSON.stringify(L)), label };
     LAYER_KEYS.forEach(k => { L[k] = JSON.parse(JSON.stringify(next[k])); });
     sel = null; drawVideo(true); change(); select(null);
@@ -2945,6 +2983,7 @@ async function renderLayers(main, id, kind) {
   const cycleIn = h("input", { type: "number", min: 5, max: 3600, step: 1, style: "width:80px",
     onchange: e => {
       const v = Math.round(Number(e.target.value)), oldLen = T();
+      if (hasScenes()) { const k = scenes().length - 1; setSceneLen(k, clampN(scenes()[k].len + v - oldLen, 1, 600)); return; }
       // A longer timeline doesn't stretch anything: items that ran "until the end" keep ending where they did.
       if (v > oldLen) L.text.blocks.forEach(b => { if (!b.to) b.to = oldLen; });
       L.text.cycle = v >= 5 ? Math.min(3600, v) : 0;
@@ -2956,6 +2995,7 @@ async function renderLayers(main, id, kind) {
     onclick: () => { multiMode = !multiMode; multiBtn.classList.toggle("on", multiMode); multiBtn.textContent = multiMode ? "☑ Selecting several: tap bars" : "☐ Select several"; } }, "☐ Select several");
   const timeline = h("div", { class: "card ed-timeline" },
     h("div", { class: "tl-head" }, playBtn, timeLabel, multiBtn,
+      h("button", { type: "button", class: "small", title: "Lock this design (finished) and add the next one after it, with a transition between them", onclick: () => lockAndNext() }, "🎬 Lock design & add next"),
       h("label", { class: "tb-num" }, "Timeline length (s)", cycleIn),
       h("span", { class: "small muted" }, "On the TV, timed text and pictures repeat every " + "this many seconds.")),
     tlBody);
@@ -3008,6 +3048,7 @@ async function renderLayers(main, id, kind) {
       h("p", { class: "small muted" }, "How “" + label(a) + "” leaves and “" + label(b) + "” arrives. The length is how long they overlap on the timeline.")),
       { submit: "Use this transition", onSubmit: () => true });
     if (!ok) return;
+    a.sOut = false; b.sIn = false;
     if (pick[0] === "Cut (no transition)") { b.from = aEnd; a.exit = "none"; b.enter = "none"; }
     else {
       a.exit = pick[1]; b.enter = pick[2];
@@ -3018,6 +3059,171 @@ async function renderLayers(main, id, kind) {
     }
     if (!L.text.cycle) L.text.cycle = len;
     change(); drawSide(); toast(pick[0] === "Cut (no transition)" ? "Cut: the next one replaces it right away." : pick[0] + " (" + Number(lenIn.value).toFixed(1) + " s).");
+  }
+
+  // ---------- scenes: finished designs one after another on the timeline, with a transition between them ----------
+  // L.text.scenes = [{ id, name, len, tr, td, locked }] in playing order; each item belongs to one (b.sc).
+  // Items that start / end with their scene (b.sIn / b.sOut) get the scene's times and transition written into their
+  // own from / to / entrance / exit, so the TV plays scenes and transitions with nothing new to learn.
+  const SCENE_TR = { fade: ["Crossfade", "fade", "fade"], cut: ["Cut (no transition)", "none", "none"], pushl: ["Push left", "left", "right"],
+    pushr: ["Push right", "right", "left"], pushu: ["Push up", "top", "bottom"], pushd: ["Push down", "bottom", "top"], zoomin: ["Zoom in", "big", "small"],
+    zoomout: ["Zoom out", "small", "big"], flip: ["Flip", "flip", "flip"], spin: ["Spin", "spin", "spin"], pop: ["Pop", "small", "pop"] };
+  const r1 = v => Math.round(v * 10) / 10;
+  function sceneMoveBlocks(fromK, delta) {
+    // Items of the scenes from index fromK on move later (or earlier) by delta seconds.
+    const ids = new Set(scenes().slice(fromK).map(x => x.id));
+    L.text.blocks.forEach(b => { if (ids.has(b.sc)) { b.from = r1(Math.max(0, (b.from || 0) + delta)); if (b.to) b.to = r1(Math.max(0.5, b.to + delta)); } });
+  }
+  const renameScenes = () => scenes().forEach((x, k) => { if (/^Scene \d+$/.test(x.name)) x.name = "Scene " + (k + 1); });
+  /** Shows a scene in the preview (just after its entrance, so everything is fully in). */
+  function seekScene(k) {
+    const x = scenes()[k], tr = SCENE_TR[x.tr] || SCENE_TR.fade;
+    playhead = sceneStart(k) + (k === 0 && tr[2] !== "none" ? Math.min(x.td || 1, x.len / 2) : 0) + 0.05;
+    setPlaying(false); updatePlayhead(); refresh(); drawTimeline();
+  }
+  /** "Lock this design & add the next": the scene being shown is locked, a new empty one starts right after it. */
+  function lockAndNext() {
+    finishTyping();
+    const list = scenes();
+    if (!list.length) {
+      if (!L.text.blocks.length) { toast("Design something first: a template, text or pictures."); return; }
+      const len = Math.max(5, Math.round(T()));
+      list.push({ id: 1, name: "Scene 1", len, tr: "fade", td: 1, locked: false });
+      L.text.blocks.forEach(b => { b.sc = 1; b.sIn = !b.from; b.sOut = !b.to || b.to >= len; });
+      L.text.enabled = true;
+    }
+    const k = sceneIdx(playhead), x = list[k];
+    x.locked = true;
+    const len = clampN(x.len, 5, 60), id = list.reduce((m, s1) => Math.max(m, s1.id), 0) + 1;
+    sceneMoveBlocks(k + 1, len);
+    list.splice(k + 1, 0, { id, name: "Scene " + (k + 2), len, tr: "fade", td: 1, locked: false });
+    renameScenes();
+    sel = null; multi.clear(); tab = "templates";
+    change(); select(null); drawSide(); seekScene(k + 1);
+    toast("“" + x.name + "” is locked. Now design “" + list[k + 1].name + "”: pick a template or add text and pictures.");
+  }
+  function setSceneLen(k, v) {
+    const x = scenes()[k], d = Math.round(v) - x.len;
+    if (!d) return;
+    const E = sceneStart(k) + x.len + d;
+    sceneMoveBlocks(k + 1, d);
+    L.text.blocks.forEach(b => { if (b.sc === x.id && !b.sOut && b.to && b.to > E) b.to = r1(E); if (b.sc === x.id && b.from >= E) b.from = r1(Math.max(sceneStart(k), E - 1)); });
+    x.len = Math.round(v);
+    change();
+  }
+  function reorderScenes(next) {
+    const before = {}; scenes().forEach((x, k) => { before[x.id] = sceneStart(k); });
+    L.text.scenes = next;
+    const after = {}; next.forEach((x, k) => { after[x.id] = sceneStart(k); });
+    L.text.blocks.forEach(b => { const d = (after[b.sc] || 0) - (before[b.sc] || 0); if (d) { b.from = r1((b.from || 0) + d); if (b.to) b.to = r1(b.to + d); } });
+    renameScenes(); change();
+  }
+  async function deleteScene(k) {
+    const list = scenes(), x = list[k];
+    if (!await confirmDlg("Delete “" + x.name + "”?", "Its texts, pictures and shapes are removed from the design (Undo brings them back).")) return;
+    L.text.blocks = L.text.blocks.filter(b => b.sc !== x.id);
+    sceneMoveBlocks(k + 1, -x.len);
+    list.splice(k, 1);
+    if (!list.length) L.text.cycle = Math.max(5, x.len);
+    renameScenes(); sel = null; multi.clear();
+    change(); select(null); if (list.length) seekScene(Math.min(k, list.length - 1));
+  }
+  function duplicateScene(k) {
+    const list = scenes(), x = list[k];
+    if (L.text.blocks.filter(b => b.sc === x.id).length + L.text.blocks.length > 60) { toast("A design can have up to 60 texts, pictures, shapes and widgets."); return; }
+    const id = list.reduce((m, s1) => Math.max(m, s1.id), 0) + 1;
+    sceneMoveBlocks(k + 1, x.len);
+    let g = L.text.blocks.reduce((m, b) => Math.max(m, b.grp || 0), 0); const gm = {};
+    L.text.blocks.filter(b => b.sc === x.id).forEach(b => {
+      const c = JSON.parse(JSON.stringify(b));
+      c.sc = id; c.from = r1((c.from || 0) + x.len); if (c.to) c.to = r1(c.to + x.len);
+      if (c.grp) c.grp = gm[c.grp] || (gm[c.grp] = ++g);
+      L.text.blocks.push(c);
+    });
+    list.splice(k + 1, 0, Object.assign({}, x, { id, name: /^Scene \d+$/.test(x.name) ? "Scene" : x.name + " (copy)", locked: false }));
+    renameScenes(); change(); seekScene(k + 1);
+  }
+  /** Tapping a scene on the timeline: its menu (lock / unlock, name, length, copy, order, delete). */
+  function sceneMenu(btn, k) {
+    closeMenu();
+    const list = scenes(), x = list[k];
+    const item = (icon, label, fn, on = true) => h("button", { type: "button", class: "ctx-item", disabled: !on, onclick: () => { closeMenu(); fn(); } },
+      h("span", { class: "ctx-ic", "aria-hidden": "true" }, icon), h("span", { class: "ctx-label" }, label));
+    ctxMenu = h("div", { class: "ctx-menu", role: "menu" },
+      h("div", { class: "ctx-title", "data-noi18n": "" }, x.name + " · " + x.len + " s"),
+      x.locked ? item("🔓", "Unlock to change it", () => { x.locked = false; change(); renderOverlay(); toast("Unlocked: you can change “" + x.name + "” again."); })
+        : item("🔒", "Lock it (finished)", () => { x.locked = true; sel = null; multi.clear(); change(); select(null); }),
+      item("➕", "Lock it & add the next scene", () => { seekScene(k); lockAndNext(); }),
+      item("✏️", "Rename", async () => {
+        const inp = h("input", { name: "n", value: x.name, maxlength: 40, required: true });
+        if (await dialog("Rename the scene", field("Name", inp), { onSubmit: f => { x.name = String(f.get("n")).trim().slice(0, 40) || x.name; } })) { change(); }
+      }),
+      item("⏱", "Length…", async () => {
+        const inp = h("input", { name: "s", type: "number", min: 1, max: 600, step: 1, value: x.len, required: true });
+        let v = 0;
+        if (await dialog("How long “" + x.name + "” shows", field("Seconds", inp), { onSubmit: f => { v = Number(f.get("s")); } })) setSceneLen(k, clampN(v, 1, 600));
+      }),
+      item("⧉", "Duplicate scene", () => duplicateScene(k)),
+      item("←", "Move earlier", () => { const n = list.slice(); [n[k - 1], n[k]] = [n[k], n[k - 1]]; reorderScenes(n); seekScene(k - 1); }, k > 0),
+      item("→", "Move later", () => { const n = list.slice(); [n[k + 1], n[k]] = [n[k], n[k + 1]]; reorderScenes(n); seekScene(k + 1); }, k < list.length - 1),
+      h("hr"),
+      item("🗑", "Delete scene", () => deleteScene(k)));
+    document.body.append(ctxMenu);
+    const r = btn.getBoundingClientRect(), m = ctxMenu.getBoundingClientRect();
+    ctxMenu.style.left = Math.max(6, Math.min(r.left, innerWidth - m.width - 6)) + "px";
+    ctxMenu.style.top = (r.bottom + m.height + 4 > innerHeight ? Math.max(6, r.top - m.height - 4) : r.bottom + 4) + "px";
+  }
+  /** The transition into scene k (from the one before it; for the first scene, from the last one as the loop starts over). */
+  async function sceneTransitionDialog(k) {
+    const list = scenes(), x = list[k], prev = list[(k - 1 + list.length) % list.length];
+    let pick = x.tr || "fade";
+    const lenVal = h("span", { class: "small muted" }, (x.td || 1).toFixed(1) + " s");
+    const lenIn = h("input", { type: "range", min: 0.2, max: 5, step: 0.1, value: x.td || 1, oninput: e => { lenVal.textContent = Number(e.target.value).toFixed(1) + " s"; } });
+    const grid = h("div", { class: "trans-grid" });
+    const draw = () => grid.replaceChildren(...Object.keys(SCENE_TR).map(key => h("button", { type: "button", class: "small" + (key === pick ? " on" : ""), onclick: () => { pick = key; draw(); } }, SCENE_TR[key][0])));
+    draw();
+    const ok = await dialog("Transition: " + prev.name + " → " + x.name, h("div", {}, grid,
+      h("label", { class: "row", style: "align-items:center;gap:.6rem;margin-top:.8rem" }, h("span", { class: "small" }, "Length"), lenIn, lenVal),
+      h("p", { class: "small muted" }, k === 0 ? "This one plays when the design starts over (after the last scene)." : "The two scenes overlap this long while one changes into the other.")),
+      { submit: "Use this transition", onSubmit: () => true });
+    if (!ok) return;
+    x.tr = pick; x.td = Number(lenIn.value);
+    change();
+    // Show it happening: play from just before the change.
+    playhead = Math.max(0, sceneStart(k) - (x.td || 1) - 0.8); updatePlayhead(); refresh(); setPlaying(true);
+    setTimeout(() => setPlaying(false), ((x.td || 1) + 1.8) * 1000);
+    toast(SCENE_TR[pick][0] + (pick === "cut" ? "" : " (" + x.td.toFixed(1) + " s)") + ".");
+  }
+  /** A template (or AI design) chosen while working on a scene goes into that scene only; the other scenes stay. */
+  function applyIntoScene(next, label) {
+    const list = scenes(), k = sceneIdx(playhead), x = list[k];
+    if (x.locked) { toast("“" + x.name + "” is locked. Unlock it (tap it on the timeline) or add a new scene first."); return; }
+    const src = JSON.parse(JSON.stringify((next.text && next.text.blocks) || []));
+    if (L.text.blocks.filter(b => b.sc !== x.id).length + src.length + 1 > 60) { toast("A design can have up to 60 texts, pictures, shapes and widgets."); return; }
+    undo = { layers: JSON.parse(JSON.stringify(L)), label };
+    L.text.blocks = L.text.blocks.filter(b => b.sc !== x.id);
+    // The template's own timing: the scene takes its length.
+    const tc = next.text && next.text.cycle ? Math.round(next.text.cycle) : 0;
+    if (tc >= 3) setSceneLen(k, Math.min(600, tc));
+    const S = sceneStart(k), len = list[k].len, base = nextTrack();
+    const add = [];
+    // Its background colour: a full-screen rectangle at the bottom of this scene (each scene can have its own).
+    if (next.background) add.push({ kind: "shape", shape: "square", text: "", x: 0, y: 0, w: 100, h: r2(100 / ratio()), fill: next.background, fillOpacity: 100, stroke: "#ffffff", sw: 0, rot: 0,
+      bg: "#000000", bgOpacity: 0, track: base, enter: "none", exit: "none", td: 1, fx: "none", sIn: true, sOut: true, from: 0, to: 0 });
+    src.forEach(b => {
+      const f = b.from || 0, t = b.to || 0;
+      b.locked = false; b.sc = x.id;
+      b.sIn = !f; b.sOut = !t || (tc && t >= tc);
+      b.from = r1(S + Math.min(f, len - 0.5)); b.to = t && !b.sOut ? r1(S + Math.min(t, len)) : 0;
+      b.track = base + 1 + (b.track || 0); b.grp = 0;
+      add.push(b);
+    });
+    add.forEach(b => { b.sc = x.id; L.text.blocks.push(b); });
+    L.text.enabled = true;
+    sel = null; multi.clear(); drawVideo(true); change(); select(null); seekScene(k);
+    // Specials, the ticker and effects belong to the whole design (every scene), so a template's own aren't copied in.
+    if ((next.specials && next.specials.enabled) || (next.text && next.text.ticker && next.text.ticker.enabled) || (next.effects && next.effects.enabled))
+      setTimeout(() => toast("This template's specials, ticker or effects are shared by every scene, so they weren't added. Turn them on in their tabs to show them on all scenes."), 50);
   }
 
   function row(name, type, on, toggle, clips, group) {
@@ -3031,6 +3237,7 @@ async function renderLayers(main, id, kind) {
   const markBars = () => tlBody.querySelectorAll(".tl-clip[data-i]").forEach(x => x.classList.toggle("sel", isSelB(Number(x.dataset.i))));
   function barDrag(e, b, i, mode) {
     e.preventDefault(); e.stopPropagation(); unfocus();
+    if (sceneLockedB(b)) { seekFrom(e, e.currentTarget.closest(".tl-lane")); toast("This scene is locked. Tap it on the timeline's Scenes row to unlock it."); return; }
     const bar = e.currentTarget.closest(".tl-clip"), lane = bar.parentNode;
     const add = e.ctrlKey || e.metaKey || e.shiftKey || multiMode;
     let toggleOff = false;
@@ -3080,7 +3287,8 @@ async function renderLayers(main, id, kind) {
       if (!moved) { if (toggleOff) { select({ type: "block", i }, true, true); markBars(); } return; }
       if (dropRow) b.track = Number(dropRow.dataset.track);
       if (!L.text.cycle) L.text.cycle = len;
-      group.forEach(g => { if (g.x.from <= 0 && g.x.to >= len) { g.x.from = 0; g.x.to = 0; } });
+      group.forEach(g => { if (g.x.from !== g.f) g.x.sIn = false; if (g.x.to !== g.t) g.x.sOut = false; });
+      if (!hasScenes()) group.forEach(g => { if (g.x.from <= 0 && g.x.to >= len) { g.x.from = 0; g.x.to = 0; } });
       change(); drawSide();
     };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
@@ -3093,6 +3301,26 @@ async function renderLayers(main, id, kind) {
     for (let t = 0; t < len; t += step) ticks.push(h("span", { class: "tl-tick", style: "left:" + (t / len * 100) + "%" }, fmtT(t)));
     const rows = [row("", null, false, null, ticks)];
     rows[0].classList.add("tl-ruler");
+    // Scenes: finished designs one after another, with the transition between them.
+    {
+      const list = scenes(), cur = list.length ? sceneIdx(playhead) : -1, clips = [];
+      list.forEach((x, k) => {
+        const S = sceneStart(k);
+        clips.push(tlClip("tl-scene" + (x.locked ? " locked" : "") + (k === cur ? " sel" : ""), S, S + x.len, (x.locked ? "🔒 " : "") + x.name, len,
+          { onpointerdown: e => { e.stopPropagation(); const el = e.currentTarget; seekScene(k); sceneMenu(el.isConnected ? el : tlBody, k); } }));
+      });
+      list.forEach((x, k) => {
+        if (list.length < 2) return;
+        const S = k ? sceneStart(k) : len, tr = SCENE_TR[x.tr] || SCENE_TR.fade, d = x.tr === "cut" ? Math.min(0.6, len / 40) : Math.min(x.td || 1, x.len / 2);
+        clips.push(tlClip("tl-overlap tl-scene-tr", Math.max(0, S - d), S, (k ? "" : "↻ ") + tr[0].replace(" (no transition)", ""), len, {
+          title: (k ? list[k - 1].name : list[list.length - 1].name) + " → " + x.name + ": tap to change the transition",
+          onpointerdown: e => { e.stopPropagation(); e.preventDefault(); sceneTransitionDialog(k); } }));
+      });
+      if (!list.length) clips.push(h("span", { class: "tl-empty" }, "Finished this design? Lock it and add the next one: they play one after another, with a transition."));
+      const r = row("Scenes", null, false, null, clips); r.classList.add("tl-scenes");
+      r.querySelector(".tl-name").append(h("button", { type: "button", class: "tl-add", title: "Lock this design (finished) and add the next one after it", onclick: e => { e.stopPropagation(); lockAndNext(); } }, "+"));
+      rows.push(r);
+    }
     // video: the playlist, repeated to fill the timeline
     const vClips = [];
     if (items.length) {
@@ -3126,7 +3354,7 @@ async function renderLayers(main, id, kind) {
       const clips = [];
       idx.forEach(i => {
         const b = L.text.blocks[i], from = b.from || 0, to = b.to || len, label = blockLabel(b);
-        const bar = tlClip((b.kind === "text" ? "tl-text" : b.kind === "widget" ? "tl-image tl-widget" : "tl-image") + (L.text.enabled ? "" : " off") + (isSelB(i) ? " sel" : "") + (b.grp ? " tl-grp" : ""),
+        const bar = tlClip((b.kind === "text" ? "tl-text" : b.kind === "widget" ? "tl-image tl-widget" : "tl-image") + (L.text.enabled ? "" : " off") + (isSelB(i) ? " sel" : "") + (b.grp ? " tl-grp" : "") + (sceneLockedB(b) ? " tl-scenelocked" : ""),
           from, to, (b.locked ? "📌 " : "") + (b.pin ? "📍 " : "") + (b.grp ? "🔒 " : "") + label, len, { onpointerdown: e => barDrag(e, b, i, "move") });
         bar.dataset.i = i;
         if (b.grp) bar.style.setProperty("--gh", String((b.grp * 67) % 360));

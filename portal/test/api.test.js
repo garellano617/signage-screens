@@ -376,6 +376,25 @@ test("screen layers: saved, cleaned, kept per client, sent to the player", async
   assert.deepEqual([g.rulers, g.show, g.snap, g.v, g.h.length, g.m, g.cols, g.rows, g.gap, g.evil],
     [false, true, false, [10, 50.56, 100, 0], 40, [5, 45, 0, 2.5], 24, 1, 1.5, undefined]);
   assert.equal(put3.body.text.blocks.length, 2, "the design itself is unchanged");
+
+  // Scenes: finished designs one after another; the timeline is as long as all of them, items keep their scene.
+  const put4 = await call("PUT", "/api/screens/" + scr.id + "/layers", Object.assign({}, put3.body, { text: Object.assign({}, put3.body.text, { cycle: 99,
+    scenes: [{ id: 1, name: "Lunch", len: 8, tr: "fade", td: 1, locked: true }, { id: 2, name: "<b>Dinner</b>", len: 6.4, tr: "pushl", td: 9 }, { id: 2, len: 3 }, "junk"],
+    blocks: [
+      { kind: "text", text: "Lunch", sc: 1, sIn: true, sOut: true, from: 0, to: 8, exit: "left", td: 1.5 },
+      { kind: "text", text: "Dinner", sc: 2, sIn: true, sOut: true, from: 6.5, to: 14, enter: "right", td: 1.5 },
+      { kind: "text", text: "Lost", sc: 77, sIn: true, sOut: true }
+    ] }) }));
+  assert.equal(put4.status, 200, JSON.stringify(put4.body));
+  const T4 = put4.body.text;
+  assert.deepEqual(T4.scenes.map(x => [x.id, x.len, x.tr, x.td, x.locked]), [[1, 8, "fade", 1, true], [2, 6, "pushl", 5, false]], "cleaned: whole seconds, known transitions, no repeats");
+  assert.equal(T4.scenes[1].name, "<b>Dinner</b>", "names are stored as text (shown with textContent)");
+  assert.equal(T4.cycle, 14, "timeline = sum of the scenes");
+  assert.deepEqual(T4.blocks.map(b => [b.text, b.sc, b.sIn, b.sOut, b.from, b.to, b.enter, b.exit]),
+    [["Lunch", 1, true, true, 0, 8, "none", "left"], ["Dinner", 2, true, true, 6.5, 14, "right", "none"], ["Lost", 0, false, false, 0, 0, "none", "none"]]);
+  const cfg4 = (await call("GET", "/api/player/config", undefined, auth)).body;
+  assert.deepEqual(cfg4.layers.text.blocks.slice(0, 2).map(b => [b.from, b.to, b.enter, b.exit]), [[0, 8, "none", "left"], [6.5, 14, "right", "none"]], "the TV gets plain timed items");
+  assert.equal((await call("PUT", "/api/screens/" + scr.id + "/layers", put2.body)).status, 200, "back to the design above for the next checks");
   assert.deepEqual([ib.kind, ib.w, ib.from, ib.to, ib.image.src], ["image", 25, 0, 0, imgA.src], "end before start -> whole cycle");
   const cfg2 = (await call("GET", "/api/player/config", undefined, auth)).body;
   assert.equal(cfg2.layers.text.blocks[1].image.sha256, imgA.sha256, "the player can cache the picture");
