@@ -364,7 +364,7 @@ const LEAVE_KEY = "designAutoSave";
 const autoSaveOn = () => { try { return localStorage.getItem(LEAVE_KEY) === "1"; } catch (_) { return false; } };
 const setAutoSave = on => { try { localStorage.setItem(LEAVE_KEY, on ? "1" : "0"); } catch (_) { /* private window */ } };
 /** Asks what to do with unsaved changes: resolves "save", "discard" or "stay". */
-function leaveDlg() {
+function leaveDlg({ away = false } = {}) {
   return new Promise(resolve => {
     let answer = "stay";
     const always = h("input", { type: "checkbox" });
@@ -372,11 +372,12 @@ function leaveDlg() {
     const saveB = h("button", { type: "button", class: "primary", onclick: () => pick("save") }, "Save");
     const d = h("dialog", {}, h("form", { method: "dialog", onsubmit: e => e.preventDefault() },
       h("h2", {}, "Save your changes?"),
-      h("p", {}, "This design has changes that aren't saved yet. Saving updates the screens that use it within 30 seconds."),
-      h("label", { class: "check-row" }, always, "Always save automatically when I leave (you can turn it off next to the Save button)"),
+      h("p", {}, away ? "You switched to another window while this design had changes that aren't saved yet. Saving updates the screens that use it within 30 seconds."
+        : "This design has changes that aren't saved yet. Saving updates the screens that use it within 30 seconds."),
+      h("label", { class: "check-row" }, always, "Always save automatically when I leave or switch windows (you can turn it off next to the Save button)"),
       h("div", { class: "dlg-actions" },
-        h("button", { type: "button", onclick: () => pick("stay") }, "Keep editing"),
-        h("button", { type: "button", class: "danger", onclick: () => pick("discard") }, "Don't save"),
+        h("button", { type: "button", onclick: () => pick("stay") }, away ? "Not now" : "Keep editing"),
+        away ? null : h("button", { type: "button", class: "danger", onclick: () => pick("discard") }, "Don't save"),
         saveB)));
     d.addEventListener("close", () => { d.remove(); resolve(answer); });
     document.body.append(d);
@@ -3531,8 +3532,8 @@ async function renderLayers(main, id, kind) {
   }
   const saveBtn = h("button", { class: "primary", onclick: () => saveDesign(false).catch(fail) }, "Save");
   // Leaving with unsaved changes: ask, or save on its own when this is ticked (remembered in this browser).
-  const autoBox = h("label", { class: "small ed-autosave", title: "When you go to another page with unsaved changes, save them without asking." },
-    h("input", { type: "checkbox", checked: autoSaveOn(), onchange: e => setAutoSave(e.target.checked) }), "Save automatically when I leave");
+  const autoBox = h("label", { class: "small ed-autosave", title: "When you go to another page, or switch to another window, app or browser tab, with unsaved changes: save them without asking." },
+    h("input", { type: "checkbox", checked: autoSaveOn(), onchange: e => setAutoSave(e.target.checked) }), "Save automatically when I leave or switch windows");
 
   const onKey = e => {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || "") || e.target.isContentEditable || document.querySelector("dialog[open]")) return;
@@ -3575,12 +3576,29 @@ async function renderLayers(main, id, kind) {
   window.onbeforeunload = () => (dirty ? true : undefined);
   state.leaveGuard = { isDirty: () => dirty, save: leaving => saveDesign(leaving) };
   const myHash = location.hash;
+  // Switching to another window, app or browser tab with unsaved changes: save on the way out when
+  // "Save automatically" is ticked; otherwise ask once on coming back (a page that's away can't show a question).
+  let awayAsked = "";
+  const onVis = async () => {
+    if (location.hash !== myHash || !dirty || saveBtn.disabled) return;
+    if (document.visibilityState === "hidden") {
+      if (autoSaveOn()) { try { await saveDesign(true); toast("Changes saved automatically."); } catch (e) { fail(e); } }
+      return;
+    }
+    if (autoSaveOn() || document.querySelector("dialog[open]")) return;
+    if (JSON.stringify(L) === awayAsked) return; // already asked about these same changes
+    const choice = await leaveDlg({ away: true });
+    autoBox.querySelector("input").checked = autoSaveOn();
+    if (choice === "save" && dirty) { try { await saveDesign(false); } catch (e) { fail(e); } }
+    else awayAsked = JSON.stringify(L);
+  };
+  document.addEventListener("visibilitychange", onVis);
   // Stop the preview animations when leaving the page.
   const stop = () => {
     if (location.hash === myHash) return; // still here (e.g. "Keep editing" on unsaved changes)
     // Leaving the design: the page goes back to normal (the choice is remembered for next time).
     document.documentElement.classList.remove("ed-hide-nav", "ed-roomy"); window.removeEventListener("wheel", onWheel);
-    finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", stop); };
+    finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("hashchange", stop); };
   window.addEventListener("hashchange", stop);
 }
 
