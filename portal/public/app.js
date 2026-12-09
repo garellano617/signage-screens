@@ -2905,7 +2905,7 @@ async function renderLayers(main, id, kind) {
       const catImgs = edCat === "all" ? pics : pics.filter(m => m.category === edCat);
       if (edCat === "video") kids.push(h("p", { class: "small muted", style: "margin:0 0 .4rem" }, isWall ? "A video can go anywhere on the wall, even across the TVs: they all keep it in step." : "Tap a video to put it on the screen. It loops; size it with the dots."));
       if (edCat === "background") kids.push(h("p", { class: "small muted", style: "margin:0 0 .4rem" }, "A background fills the screen, behind all the other pictures and text."));
-      kids.push(catImgs.length ? h("div", { class: "ed-imgs" }, catImgs.map(m => h("button", { type: "button", title: m.name, onclick: () => placeMedia(m) },
+      kids.push(catImgs.length ? h("div", { class: "ed-imgs" }, catImgs.map(m => h("button", { type: "button", title: m.name + (m.global ? " · Global media" : ""), class: m.global ? "ed-global" : null, onclick: () => placeMedia(m) },
         m.kind === "video" ? h("span", { class: "ed-vthumb" }, h("video", { src: m.src + "#t=1", muted: true, preload: "metadata" }), h("span", {}, "🎬")) : h("img", { src: m.src, alt: m.name, loading: "lazy" }))))
         : h("p", { class: "small" }, pics.length ? "Nothing in this category yet. Upload some with the button above." : "No pictures yet. Upload some with the button above."));
       kids.push(h("p", { class: "small muted" }, "For pictures that take turns, add them one after another (keep a picture selected and tap the next one)."));
@@ -3834,13 +3834,13 @@ async function shapeDialog() {
  * Uploads pictures/videos from the computer into the current client's media library.
  * category: put pictures in a library category (background, png, shape…). Resolves with the new media items.
  */
-function uploadMediaFiles(files, { category = null, onProgress = null } = {}) {
+function uploadMediaFiles(files, { category = null, onProgress = null, global = false } = {}) {
   return new Promise((resolve, reject) => {
     const fd = new FormData();
     if (category) fd.append("category", category);
     files.forEach(f => fd.append("files", f));
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/media");
+    xhr.open("POST", "/api/media" + (global ? "?global=1" : ""));
     for (const [k, v] of Object.entries(scopeHeaders())) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = e => { if (e.lengthComputable && onProgress) onProgress(Math.round(e.loaded / e.total * 100)); };
     xhr.onload = () => {
@@ -3853,8 +3853,15 @@ function uploadMediaFiles(files, { category = null, onProgress = null } = {}) {
   });
 }
 
+/** Your team's admins manage global media (shared with every client). */
+const globalAdmin = () => isStaff() && isAdmin();
 async function renderMedia(main) {
-  const media = await api("GET", "/media");
+  const all = await api("GET", "/media");
+  // Two libraries: this client's own media, and global media that every client can use.
+  const isGlobal = state.libScope === "global";
+  const media = all.filter(m => !!m.global === isGlobal);
+  const canUpload = !isGlobal || globalAdmin();
+  const canEdit = m => !m.global || globalAdmin();
   const tab = state.libTab && MEDIA_TABS.some(([k]) => k === state.libTab) ? state.libTab : "all";
   const pictureTab = PICTURE_CATS.some(([k]) => k === tab);
   const input = h("input", { type: "file", multiple: true, accept: tab === "video" ? "video/*" : pictureTab ? "image/*" : "image/*,video/*", class: "hidden", onchange: e => upload([...e.target.files]) });
@@ -3871,8 +3878,8 @@ async function renderMedia(main) {
     const prog = h("div", {}); const label = h("div", { class: "small" }, "Uploading " + files.length + " file(s)…");
     bar.replaceChildren(label, h("div", { class: "progress" }, prog));
     // Uploading from a picture tab (Backgrounds, Shapes…) puts the pictures in that category.
-    uploadMediaFiles(files, { category: pictureTab ? tab : null, onProgress: p => { prog.style.width = p + "%"; label.textContent = "Uploading… " + p + "%"; } })
-      .then(d => { toast("Uploaded " + d.length + " file(s)."); route(); })
+    uploadMediaFiles(files, { global: isGlobal, category: pictureTab ? tab : null, onProgress: p => { prog.style.width = p + "%"; label.textContent = "Uploading… " + p + "%"; } })
+      .then(d => { toast(isGlobal ? "Uploaded " + d.length + " file(s) to global media. Every client can use them now." : "Uploaded " + d.length + " file(s)."); route(); })
       .catch(e => { bar.replaceChildren(); fail(e); });
   }
   const addWeb = async () => {
@@ -3885,32 +3892,46 @@ async function renderMedia(main) {
   };
   const shown = tab === "all" ? media : media.filter(m => m.category === tab);
   const tabLabel = (MEDIA_TABS.find(([k]) => k === tab) || [])[1];
+  const nMine = all.filter(m => !m.global).length, nGlobal = all.length - nMine;
+  const pickScope = v => { state.libScope = v; route(); };
+  const scopeBar = h("div", { class: "scope-tabs", role: "tablist", "aria-label": "Which media" },
+    h("button", { type: "button", role: "tab", class: isGlobal ? "" : "on", "aria-selected": String(!isGlobal), onclick: () => pickScope("mine") },
+      h("strong", {}, "📁 " + clientName() + " media"), h("span", { class: "small" }, "Only this client · " + nMine)),
+    h("button", { type: "button", role: "tab", class: isGlobal ? "on" : "", "aria-selected": String(isGlobal), onclick: () => pickScope("global") },
+      h("strong", {}, "🌐 Global media"), h("span", { class: "small" }, "Shared with all clients · " + nGlobal)));
+  const scopeNote = isGlobal ? h("p", { class: "small muted scope-note" }, globalAdmin()
+      ? "Pictures and videos here are shared with every client: they can use them in designs and playlists, but can't change or delete them. Only your team's admins can upload here."
+      : isStaff() ? "Pictures and videos here are shared with every client. Only your team's admins can upload, rename or delete them."
+      : "Pictures and videos shared with every account. Use them in your designs and playlists.") : null;
   main.replaceChildren(
-    pageHead("Media", clientName(), tab === "shape" ? h("button", { onclick: shapeDialog }, "+ Add shape") : null, h("button", { onclick: addWeb }, "+ Web page"),
-      h("button", { class: "primary", onclick: () => input.click() }, pictureTab ? "Upload to " + tabLabel : "Upload")),
-    categoryChips(media, tab, k => { state.libTab = k; route(); }),
+    pageHead("Media", clientName(), !isGlobal && tab === "shape" ? h("button", { onclick: shapeDialog }, "+ Add shape") : null, isGlobal ? null : h("button", { onclick: addWeb }, "+ Web page"),
+      canUpload ? h("button", { class: "primary", onclick: () => input.click() }, isGlobal ? "Upload to global media" : pictureTab ? "Upload to " + tabLabel : "Upload") : null),
+    scopeBar, scopeNote,
+    categoryChips(media, tab, k => { state.libTab = k; route(); }, isGlobal ? ["all", "video", "picture", "background", "png", "shape"] : null),
     CAT_HINT[tab] ? h("p", { class: "small muted", style: "margin:-.25rem 0 .75rem" }, CAT_HINT[tab]) : null,
-    zone,
+    canUpload ? zone : null,
     shown.length ? h("div", { class: "media-grid" }, shown.map(m => h("div", { class: "media-card" },
       m.kind === "widget" ? h("a", { href: "#", onclick: e => { e.preventDefault(); widgetDialog(m.widget.type, m); } }, thumb(m)) : h("a", { href: m.src, target: "_blank", rel: "noopener" }, thumb(m)),
       h("div", { class: "meta" }, h("div", { class: "name", title: m.name }, m.name),
         h("div", { class: "small muted" }, m.kind === "web" ? new URL(m.src).hostname : m.category === "slide" ? "Design slide (from a template)" : m.kind === "widget" ? "Widget · " + widgetName(m.widget && m.widget.type) : m.kind + " · " + bytes(m.size)),
         m.usedIn.length ? h("div", { class: "small muted" }, "In " + m.usedIn.map(p => p.name).join(", ")) : null,
         // Pictures: move to another category.
-        m.kind === "image" ? h("label", { class: "cat-move small" }, "Category ", h("select", { "aria-label": "Category", onchange: async e => {
+        m.kind === "image" && canEdit(m) ? h("label", { class: "cat-move small" }, "Category ", h("select", { "aria-label": "Category", onchange: async e => {
           try { await api("PATCH", "/media/" + m.id, { category: e.target.value }); toast("Moved to " + PICTURE_CATS.find(([k]) => k === e.target.value)[1] + "s."); route(); } catch (er) { fail(er); }
         } }, PICTURE_CATS.map(([k, l]) => h("option", { value: k, selected: m.category === k }, l)))) : null),
-      h("div", { class: "acts" },
+      canEdit(m) ? h("div", { class: "acts" },
         h("button", { class: "small", onclick: async () => {
           const r = await dialog("Rename", field("Name", h("input", { name: "name", value: m.name, required: true, maxlength: 200 })),
             { onSubmit: f => api("PATCH", "/media/" + m.id, { name: f.get("name") }) });
           if (r) route();
         } }, "Rename"),
         h("button", { class: "small danger", onclick: async () => {
-          const warn = m.usedIn.length ? " It will be removed from: " + m.usedIn.map(p => p.name).join(", ") + "." : "";
+          const warn = m.global ? " It's global media: it will be removed from every client's playlists and designs that use it."
+            : m.usedIn.length ? " It will be removed from: " + m.usedIn.map(p => p.name).join(", ") + "." : "";
           if (!await confirmDlg("Delete “" + m.name + "”?", "This can't be undone." + warn)) return;
           try { await api("DELETE", "/media/" + m.id); toast("Deleted."); route(); } catch (e) { fail(e); }
-        } }, "Delete")))))
+        } }, "Delete")) : null)))
+      : isGlobal && !media.length ? h("div", { class: "card empty" }, globalAdmin() ? "No global media yet. Upload pictures and videos here to share them with every client." : "No global media yet.")
       : h("div", { class: "card empty" }, media.length ? "Nothing in " + tabLabel + " yet." + (tab === "shape" ? " Tap “+ Add shape” to make one." : pictureTab ? " Upload pictures here, or move them here from another category." : "")
         : "No media yet. Upload images and videos to use in playlists."));
 }

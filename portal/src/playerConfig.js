@@ -18,7 +18,7 @@ const wallEffects = w => {
   let raw = null; try { raw = JSON.parse(w.effects_json || "null"); } catch (_) {}
   // The banner logo must be one of the wall's client's pictures.
   return attachImage(sanitizeLayers({ effects: raw || {} }, () => true).effects,
-    id => get("SELECT id, file, sha256, size, name FROM media WHERE id = ? AND kind = 'image' AND customer_id = ?", id, w.customer_id));
+    id => get("SELECT id, file, sha256, size, name FROM media WHERE id = ? AND kind = 'image' AND (customer_id = ? OR is_global = 1)", id, w.customer_id));
 };
 
 const imageMedia = id => get("SELECT id, file, sha256, size, name FROM media WHERE id = ? AND kind = 'image'", id);

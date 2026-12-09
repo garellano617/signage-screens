@@ -139,6 +139,8 @@ if (!/'widget'/.test(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'med
 if (!hasColumn("screens", "layers_json")) db.exec("ALTER TABLE screens ADD COLUMN layers_json TEXT");
 // Media library category for pictures: picture / background / png / shape (NULL = automatic from the file type).
 if (!hasColumn("media", "category")) db.exec("ALTER TABLE media ADD COLUMN category TEXT");
+// Global media: pictures and videos your team shares with every client (no customer, is_global = 1).
+if (!hasColumn("media", "is_global")) db.exec("ALTER TABLE media ADD COLUMN is_global INTEGER NOT NULL DEFAULT 0");
 
 // Channels: a reusable playlist + layers design shared by many screens.
 db.exec(`
@@ -255,11 +257,12 @@ CREATE TABLE IF NOT EXISTS screen_uptime (
 
 // Content made before sub-accounts existed moves into one customer so nothing is lost.
 {
-  const orphan = ["media", "playlists"].some(t => db.prepare(`SELECT 1 FROM ${t} WHERE customer_id IS NULL LIMIT 1`).get())
+  const notGlobal = t => t === "media" ? " AND is_global = 0" : "";
+  const orphan = ["media", "playlists"].some(t => db.prepare(`SELECT 1 FROM ${t} WHERE customer_id IS NULL${notGlobal(t)} LIMIT 1`).get())
     || db.prepare("SELECT 1 FROM screens WHERE customer_id IS NULL AND paired_at IS NOT NULL LIMIT 1").get();
   if (orphan) {
     const r = db.prepare("INSERT INTO customers (name, created_at) VALUES ('Premier Computer', ?)").run(Date.now());
-    for (const t of ["media", "playlists"]) db.prepare(`UPDATE ${t} SET customer_id = ? WHERE customer_id IS NULL`).run(r.lastInsertRowid);
+    for (const t of ["media", "playlists"]) db.prepare(`UPDATE ${t} SET customer_id = ? WHERE customer_id IS NULL${notGlobal(t)}`).run(r.lastInsertRowid);
     db.prepare("UPDATE screens SET customer_id = ? WHERE customer_id IS NULL AND paired_at IS NOT NULL").run(r.lastInsertRowid);
   }
 }

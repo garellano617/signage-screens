@@ -1718,3 +1718,70 @@ test("client details like billing: type, language, cell + consent, address; look
   assert.equal((await call("GET", "/api/lookup/config")).status, 403);
   cookie = keep;
 });
+
+test("global media: staff admins upload it, every client can use it, nobody else can change it", async () => {
+  cookie = ""; scopeId = null;
+  await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
+  const png = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000" + "1f15c4890000000a49444154789c6300010000050001" + "0d0a2db40000000049454e44ae426082", "hex");
+  const file = name => { const fd = new FormData(); fd.append("files", new Blob([png], { type: "image/png" }), name); return fd; };
+  const A = (await call("POST", "/api/customers", { name: "Glob Shop A" })).body, B = (await call("POST", "/api/customers", { name: "Glob Shop B" })).body;
+  // A staff admin uploads to global media (no client needed) and to A's own media.
+  const g = await call("POST", "/api/media?global=1", file("Holiday banner.png"));
+  assert.equal(g.status, 201, JSON.stringify(g.body));
+  assert.equal(g.body[0].global, true);
+  assert.equal(g.body[0].customerId, null);
+  scopeId = A.id;
+  const own = (await call("POST", "/api/media", file("A only.png"))).body[0];
+  assert.equal(own.global, false);
+  // Client B: sees global media, not A's.
+  scopeId = B.id;
+  let list = (await call("GET", "/api/media")).body;
+  assert.ok(list.some(m => m.id === g.body[0].id && m.global));
+  assert.ok(!list.some(m => m.id === own.id));
+  // B can use it in a playlist and a design; A's picture is refused.
+  const pl = (await call("POST", "/api/playlists", { name: "B lobby" })).body;
+  assert.equal((await call("PUT", "/api/playlists/" + pl.id, { items: [{ mediaId: g.body[0].id, duration: 10 }] })).status, 200);
+  assert.equal((await call("PUT", "/api/playlists/" + pl.id, { items: [{ mediaId: own.id }] })).status, 400);
+  const scr = (await call("POST", "/api/screens/plan", { name: "B TV" })).body;
+  const lay = await call("PUT", "/api/screens/" + scr.id + "/layers", { text: { enabled: true, blocks: [{ kind: "image", mediaId: g.body[0].id, w: 20 }, { kind: "image", mediaId: own.id, w: 20 }] } });
+  assert.equal(lay.status, 200, JSON.stringify(lay.body));
+  assert.deepEqual(lay.body.text.blocks.map(b => b.image && b.image.name), ["Holiday banner"], "global picture kept, another client's dropped");
+  // Where it's used: only B's own playlists are listed to B.
+  scopeId = A.id;
+  const aPl = (await call("POST", "/api/playlists", { name: "A secret menu" })).body;
+  await call("PUT", "/api/playlists/" + aPl.id, { items: [{ mediaId: g.body[0].id }] });
+  scopeId = B.id;
+  assert.deepEqual((await call("GET", "/api/media")).body.find(m => m.id === g.body[0].id).usedIn.map(p => p.name), ["B lobby"]);
+  // A shared template keeps the global picture but not A's own.
+  scopeId = A.id;
+  const tpl = (await call("POST", "/api/layer-templates", { name: "Global tpl", shared: true,
+    layers: { text: { enabled: true, blocks: [{ kind: "image", mediaId: g.body[0].id, w: 20 }, { kind: "image", mediaId: own.id, w: 20 }] } } })).body;
+  assert.deepEqual(tpl.layers.text.blocks.map(b => b.image && b.image.name), ["Holiday banner"]);
+  // A client login: can see and use it, can't upload to global, rename or delete it.
+  const pw = "glob-pass-123";
+  assert.ok((await call("POST", "/api/users", { email: "globb@test.local", password: pw, role: "admin", customerId: B.id })).status < 300);
+  // A staff editor (not an admin) can't upload to global either.
+  scopeId = null;
+  assert.ok((await call("POST", "/api/users", { email: "globed@test.local", password: pw, role: "editor" })).status < 300);
+  for (const email of ["globb@test.local", "globed@test.local"]) {
+    cookie = ""; scopeId = email === "globed@test.local" ? B.id : null;
+    await call("POST", "/api/auth/login", { email, password: pw });
+    assert.ok((await call("GET", "/api/media")).body.some(m => m.id === g.body[0].id), email + " sees it");
+    assert.equal((await call("POST", "/api/media?global=1", file("x.png"))).status, 403, email + " can't upload to global");
+    const rn = await call("PATCH", "/api/media/" + g.body[0].id, { name: "hacked" });
+    assert.ok(rn.status === 403 || rn.status === 404, email + " can't rename: " + rn.status);
+    const del = await call("DELETE", "/api/media/" + g.body[0].id);
+    assert.ok(del.status === 403 || del.status === 404, email + " can't delete: " + del.status);
+  }
+  // The staff admin can rename it.
+  cookie = ""; scopeId = B.id;
+  await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
+  assert.equal((await call("PATCH", "/api/media/" + g.body[0].id, { name: "Holiday banner 2" })).body.name, "Holiday banner 2");
+  // Restarting the server doesn't move global media into a client (old media without a client is moved on start).
+  const { execFileSync } = require("node:child_process");
+  execFileSync(process.execPath, ["-e", "require(" + JSON.stringify(path.join(__dirname, "../src/db.js")) + ")"], { env: process.env });
+  const after = (await call("GET", "/api/media")).body.find(m => m.id === g.body[0].id);
+  assert.equal(after.global, true);
+  assert.equal(after.customerId, null);
+  cookie = ""; scopeId = null;
+});

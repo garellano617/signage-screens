@@ -682,3 +682,12 @@ html.ed-hide-nav .layout > .nav { display: none; }
 .ed-side.drop-over { outline: 2px dashed var(--accent); outline-offset: -4px; }
 /* Designer: "Save automatically when I leave" next to Save */
 .ed-autosave { display: inline-flex; align-items: center; gap: .4rem; font-weight: 400; margin: 0 .5rem 0 0; cursor: pointer; color: var(--muted); }
+/* Media: this client's media / global media (shared with all clients) */
+.scope-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: 0 0 .75rem; }
+.scope-tabs button { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; text-align: left; padding: .6rem .8rem; border: 2px solid var(--border); background: var(--surface); border-radius: var(--radius); font-weight: 400; min-width: 0; }
+.scope-tabs button strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.scope-tabs button .small { color: var(--muted); }
+.scope-tabs button.on { border-color: var(--accent); background: var(--accent-soft); }
+.scope-note { margin: -.25rem 0 .75rem; }
+.ed-imgs .ed-global { position: relative; }
+.ed-imgs .ed-global::after { content: "🌐"; position: absolute; top: 2px; right: 2px; font-size: .75rem; line-height: 1; background: rgba(255,255,255,.85); border-radius: 50%; padding: 1px; }

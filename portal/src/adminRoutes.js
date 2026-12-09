@@ -679,11 +679,12 @@ router.delete("/walls/:id", (req, res) => {
 });
 
 // ---------- screen layers (video, specials, text, effects) ----------
-const clientImage = customerId => id => get("SELECT id, file, sha256, size, name FROM media WHERE id = ? AND kind = 'image' AND customer_id = ?", id, customerId);
+// A client's own pictures and videos, plus global media (shared with every client). customerId null = global media only.
+const clientImage = customerId => id => get("SELECT id, file, sha256, size, name FROM media WHERE id = ? AND kind = 'image' AND (customer_id = ? OR is_global = 1)", id, customerId);
 /** A client's widget (not a design slide), for widgets placed on a design. */
 const clientWidget = customerId => id => get("SELECT id, name, widget_json FROM media WHERE id = ? AND kind = 'widget' AND customer_id = ? AND widget_json NOT LIKE '%\"type\":\"design\"%'", id, customerId);
 /** Checks a picture or widget id used in a design belongs to the client. */
-const clientVideo = customerId => id => get("SELECT id, file, sha256, size, name FROM media WHERE id = ? AND kind = 'video' AND customer_id = ?", id, customerId);
+const clientVideo = customerId => id => get("SELECT id, file, sha256, size, name FROM media WHERE id = ? AND kind = 'video' AND (customer_id = ? OR is_global = 1)", id, customerId);
 const clientMedia = customerId => { const img = clientImage(customerId), wid = clientWidget(customerId), vid = clientVideo(customerId); return (id, kind) => !!(kind === "widget" ? wid(id) : kind === "video" ? vid(id) : img(id)); };
 const layersOut = s => withImages(parseLayers(s.layers_json), clientImage(s.customer_id), clientWidget(s.customer_id), clientVideo(s.customer_id));
 
@@ -995,7 +996,7 @@ function hashFile(file) {
   });
 }
 
-const mediaQuery = `SELECT m.id, m.name, m.kind, m.file, m.url, m.mime, m.size, m.sha256, m.created_at, m.customer_id, m.widget_json, m.category, c.name AS customer_name
+const mediaQuery = `SELECT m.id, m.name, m.kind, m.file, m.url, m.mime, m.size, m.sha256, m.created_at, m.customer_id, m.widget_json, m.category, m.is_global, c.name AS customer_name
   FROM media m LEFT JOIN customers c ON c.id = m.customer_id WHERE 1=1`;
 const parseWidget = m => { try { return JSON.parse(m.widget_json || "null"); } catch (_) { return null; } };
 /** Design slides (a template as a playlist slide): attach the pictures so the portal can show them. */
@@ -1005,24 +1006,37 @@ const designOut = (w, cid) => w && w.type === "design" && w.config
 const PICTURE_CATEGORIES = ["picture", "background", "png", "shape"];
 const mediaCategory = m => m.kind === "image" ? (PICTURE_CATEGORIES.includes(m.category) ? m.category : m.mime === "image/png" ? "png" : "picture") : m.kind === "widget" && m.widget_json && /"type":"design"/.test(m.widget_json) ? "slide" : m.kind;
 const pictureCategory = v => PICTURE_CATEGORIES.includes(v) ? v : null;
-const mediaOut = m => ({ ...m, category: mediaCategory(m), widget_json: undefined, widget: m.kind === "widget" ? designOut(parseWidget(m), m.customer_id) : undefined,
+const mediaOut = m => ({ ...m, category: mediaCategory(m), widget_json: undefined, is_global: undefined, global: !!m.is_global, widget: m.kind === "widget" ? designOut(parseWidget(m), m.customer_id) : undefined,
   customerId: m.customer_id, customerName: m.customer_name, src: m.kind === "web" ? m.url : m.kind === "widget" ? "widget:" + m.id : "/media/" + m.file,
   usedIn: all("SELECT DISTINCT p.id, p.name FROM playlist_items pi JOIN playlists p ON p.id = pi.playlist_id WHERE pi.media_id = ?", m.id) });
 
+/** Global media (shared with every client) is managed by your team's admins only. */
+const globalAdmin = req => req.isStaff && req.user.role === "admin";
+/** A media item this login may change: the client's own; your team also reaches global media. */
 function loadMedia(req, id) {
-  const [w, p] = scope(req, "m");
+  const [w, p] = req.cid && req.isStaff ? [" AND (m.customer_id = ? OR m.is_global = 1)", [req.cid]] : scope(req, "m");
   const m = get(mediaQuery + " AND m.id = ?" + w, id, ...p);
   if (!m) throw notFound("Media");
+  if (m.is_global && req.user && req.method !== "GET" && !globalAdmin(req)) throw new HttpError(403, "Only your team's admins can change global media.");
   return m;
 }
 
+// A client's media library: their own media plus global media (shared with every client).
 router.get("/media", (req, res) => {
-  const [w, p] = scope(req, "m");
-  res.json(all(mediaQuery + w + " ORDER BY m.created_at DESC, m.id DESC", ...p).map(mediaOut));
+  const [w, p] = req.cid ? [" AND (m.customer_id = ? OR m.is_global = 1)", [req.cid]] : ["", []];
+  res.json(all(mediaQuery + w + " ORDER BY m.created_at DESC, m.id DESC", ...p).map(mediaOut).map(m => m.global && req.cid
+    // Global media: only list where this client uses it (other clients' playlists stay private).
+    ? { ...m, usedIn: all("SELECT DISTINCT p.id, p.name FROM playlist_items pi JOIN playlists p ON p.id = pi.playlist_id WHERE pi.media_id = ? AND p.customer_id = ?", m.id, req.cid) } : m));
 });
 
 // Check the customer before accepting the upload, so files aren't saved for nothing.
-router.post("/media", (req, res, next) => { req.targetCid = targetCustomer(req); next(); }, upload.array("files", 20), async (req, res) => {
+// ?global=1: your team's admins upload to global media (every client sees it); otherwise it's the client's own.
+router.post("/media", (req, res, next) => {
+  req.toGlobal = req.query.global === "1";
+  if (req.toGlobal && !globalAdmin(req)) throw new HttpError(403, "Only your team's admins can upload global media.");
+  req.targetCid = req.toGlobal ? null : targetCustomer(req);
+  next();
+}, upload.array("files", 20), async (req, res) => {
   const files = req.files || [];
   if (!files.length) throw bad("Choose at least one file.");
   const out = [];
@@ -1031,8 +1045,8 @@ router.post("/media", (req, res, next) => { req.targetCid = targetCustomer(req);
     const kind = f.mimetype.startsWith("video/") ? "video" : "image";
     const name = path.basename(f.originalname, path.extname(f.originalname)).slice(0, 200) || f.filename;
     // Uploaded from a category tab (Backgrounds, Shapes…): pictures go into that category.
-    const r = run("INSERT INTO media (name, kind, file, mime, size, sha256, customer_id, created_at, category) VALUES (?,?,?,?,?,?,?,?,?)",
-      name, kind, f.filename, f.mimetype, f.size, sum, req.targetCid, now(), kind === "image" ? pictureCategory(req.body && req.body.category) : null);
+    const r = run("INSERT INTO media (name, kind, file, mime, size, sha256, customer_id, created_at, category, is_global) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      name, kind, f.filename, f.mimetype, f.size, sum, req.targetCid, now(), kind === "image" ? pictureCategory(req.body && req.body.category) : null, req.toGlobal ? 1 : 0);
     out.push(mediaOut(loadMedia({ cid: null }, r.lastInsertRowid)));
   }
   res.status(201).json(out);
@@ -1191,7 +1205,7 @@ router.put("/playlists/:id", (req, res) => {
       run("DELETE FROM playlist_items WHERE playlist_id = ?", p.id);
       items.forEach((it, i) => {
         const mid = intId(it.mediaId);
-        if (!get("SELECT id FROM media WHERE id = ? AND customer_id = ?", mid, p.customer_id))
+        if (!get("SELECT id FROM media WHERE id = ? AND (customer_id = ? OR is_global = 1)", mid, p.customer_id))
           throw bad("A media item in this playlist was deleted or belongs to another customer. Reload and try again.");
         const d = Math.round(Number(it.duration) || 10);
         if (d < 1 || d > 86400) throw bad("Durations must be 1 second to 24 hours.");
@@ -1348,7 +1362,8 @@ function savedTemplateOut(t, req) {
     id: "saved-" + t.id, savedId: t.id, name: t.name, description: t.description,
     category: t.customer_id ? "My templates" : "Shared templates",
     shared: !t.customer_id, canDelete: req.isStaff || (!!t.customer_id && t.customer_id === req.cid),
-    layers: t.customer_id ? withImages(layers, clientImage(t.customer_id), clientWidget(t.customer_id), clientVideo(t.customer_id)) : layers
+    // Shared templates keep global pictures only (clientImage(null) = global media).
+    layers: withImages(layers, clientImage(t.customer_id || null), clientWidget(t.customer_id || null), clientVideo(t.customer_id || null))
   };
 }
 router.get("/layer-templates", (req, res) => {
@@ -1363,11 +1378,13 @@ router.post("/layer-templates", (req, res) => {
   if (!name) throw bad("Give the template a name.");
   const shared = req.isStaff && !!b.shared;
   const cid = shared ? null : targetCustomer(req);
-  let layers = sanitizeLayers(b.layers, shared ? () => false : clientMedia(cid));
+  // Shared templates keep only global pictures and videos: a client's own pictures stay private.
+  let layers = sanitizeLayers(b.layers, clientMedia(shared ? null : cid));
   if (shared) {
-    layers.specials.items.forEach(x => { x.mediaId = null; });
-    layers.text.blocks = layers.text.blocks.filter(x => x.kind !== "image");
-    layers.effects.mediaId = null;
+    const glob = id => !!clientImage(null)(id);
+    layers.specials.items.forEach(x => { if (!glob(x.mediaId)) x.mediaId = null; });
+    layers.text.blocks = layers.text.blocks.filter(x => x.kind !== "image" || glob(x.mediaId));
+    if (!glob(layers.effects.mediaId)) layers.effects.mediaId = null;
   }
   if (!shared && get("SELECT COUNT(*) AS n FROM saved_templates WHERE customer_id = ?", cid).n >= 100) throw bad("This client already has 100 saved templates. Delete some first.");
   const r = run("INSERT INTO saved_templates (customer_id, name, description, layers_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
