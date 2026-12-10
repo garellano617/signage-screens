@@ -598,6 +598,19 @@ function renderSignup() {
   const err = h("div", { class: "form-error" });
   const btn = h("button", { type: "submit", class: "primary", style: "width:100%;justify-content:center" }, "Create my account");
   const toLogin = e => { e.preventDefault(); location.hash = "#/"; renderLogin(); };
+  // What they agree to: the free trial (days and screens from the server) and how billing works afterwards.
+  const terms = h("div", { class: "signup-terms" });
+  const showTerms = (days, screens) => terms.replaceChildren(
+    h("strong", {}, days ? "Free trial and billing" : "Billing"),
+    h("ul", {},
+      days ? h("li", {}, "Free for " + days + " days on " + screens + " screen. No payment needed to start.") : h("li", {}, "You can set up your designs right away. To connect a TV, set up a monthly payment under Billing."),
+      days ? h("li", {}, "When the free trial ends, your TV shows a \"free trial ended\" message until you set up a monthly payment under Billing.") : null,
+      days ? h("li", {}, "Nothing is charged when the trial ends. We never charge you unless you set up a payment yourself.") : null,
+      h("li", {}, "Before you pay, you choose your screens and plan and see the monthly price."),
+      h("li", {}, "Once you set it up, payment is taken automatically every month from the bank account or card you choose."),
+      h("li", {}, "To change or cancel your plan, contact us.")));
+  showTerms(30, 1);
+  api("GET", "/auth/signup").then(r => { if (r && r.trialDays !== undefined) { showTerms(r.trialDays, r.trialScreens || 1); } }).catch(() => {});
   const form = h("form", { class: "card login" },
     brandMark(state.brand.name === "Signage" ? " Portal" : ""),
     h("h2", { style: "margin:0 0 .25rem;font-size:1.1rem;text-align:center" }, "Create your account"),
@@ -607,15 +620,21 @@ function renderSignup() {
     field("Email", h("input", { name: "email", type: "email", autocomplete: "email", required: true, maxlength: 200 })),
     field("Phone (optional)", h("input", { name: "phone", type: "tel", autocomplete: "tel", maxlength: 40 })),
     field("Password (at least 8 characters)", h("input", { name: "password", type: "password", autocomplete: "new-password", required: true, minlength: 8 })),
+    terms,
+    h("label", { class: "check-row signup-agree" }, h("input", { type: "checkbox", name: "agree", required: true }),
+      h("span", {}, "I have read and agree to the free trial and billing terms above and the ",
+        h("a", { href: "/privacy", target: "_blank", rel: "noopener" }, "Privacy policy"), ".")),
     err, btn,
     h("p", { class: "small muted", style: "text-align:center" }, "Already have an account? ", h("a", { href: "#/", onclick: toLogin }, "Log in")));
   form.addEventListener("submit", async e => {
     e.preventDefault(); err.textContent = ""; btn.disabled = true;
     const f = new FormData(form);
     try {
-      const r = await api("POST", "/auth/signup", Object.fromEntries(["business", "name", "email", "phone", "password"].map(k => [k, f.get(k)])));
-      state.user = r.user; location.hash = r.next === "billing" ? "#/billing" : "#/"; await loadCustomers(); route(); refreshIcons();
-      toast(r.next === "billing" ? "Welcome! Now choose your screens and set up your monthly payment." : "Welcome! Your account is ready.");
+      const r = await api("POST", "/auth/signup", Object.assign(Object.fromEntries(["business", "name", "email", "phone", "password"].map(k => [k, f.get(k)])), { agree: !!f.get("agree") }));
+      state.user = r.user;
+      // On a free trial they go straight to their screens; otherwise on to billing.
+      location.hash = r.trialDays ? "#/" : r.next === "billing" ? "#/billing" : "#/"; await loadCustomers(); route(); refreshIcons();
+      toast(r.trialDays ? "Welcome! Your " + r.trialDays + "-day free trial has started. You can connect 1 TV." : r.next === "billing" ? "Welcome! Now choose your screens and set up your monthly payment." : "Welcome! Your account is ready.");
     } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
   });
   app().replaceChildren(h("div", { class: "login-wrap" }, form, I18N.switcher()));
@@ -861,6 +880,7 @@ async function renderClients(main) {
       h("thead", {}, h("tr", {}, h("th", {}, "Client"), list.some(c => c.billing) ? h("th", {}, "Billing") : null, h("th", {}, "Screens"), h("th", {}, "Logins"), h("th", {}, "Storage"), h("th", {}))),
       h("tbody", {}, list.map(c => h("tr", { class: "click", onclick: e => { if (!e.target.closest("button")) location.hash = "#/c/" + c.id; } },
         h("td", {}, h("strong", {}, c.name), " ", c.active ? null : h("span", { class: "pill warn" }, "Paused"),
+          c.trial === "on" ? h("span", { class: "pill", title: "Free trial until " + new Date(c.trialEnds).toLocaleDateString() }, "Free trial") : c.trial === "over" ? h("span", { class: "pill warn" }, "Trial ended") : null,
           h("div", { class: "small muted" }, [c.contactName, c.phone, c.email].filter(Boolean).join(" · "))),
         c.billing ? h("td", { class: "small" }, c.billing.linked
           ? [(([cls, l]) => h("span", { class: "pill " + cls }, l))(BILLING_STATUS[c.billing.status] || ["", c.billing.status ? c.billing.status : "Linked"]),
@@ -4715,7 +4735,12 @@ async function renderBilling(main) {
   if (inClient) {
     const row = d.rows[0] || {};
     const b = row.billing;
+    const trialNote = row.trial === "on" ? h("div", { class: "trial-note" }, h("strong", {}, "Free trial: " + row.trialDaysLeft + " day(s) left"),
+        h("p", {}, "You can use " + row.trialScreens + " TV for free until " + new Date(row.trialEnds).toLocaleDateString() + ". After that, your TV shows a \"free trial ended\" message until you set up your monthly payment. Nothing is charged unless you set it up."))
+      : row.trial === "over" ? h("div", { class: "trial-note over" }, h("strong", {}, "Your free trial has ended"),
+        h("p", {}, "Set up your monthly payment to keep showing your designs on your TV.")) : null;
     const setupCard = row.canSetup ? h("div", { class: "card", style: "margin-bottom:1rem;border-color:var(--accent, #2563eb)" },
+      trialNote,
       h("h2", {}, b ? "Finish setting up your monthly payment" : "Choose your screens and set up monthly payment"),
       h("p", {}, "On our secure billing page you choose how many screens you want and your plan, see the monthly price, and set up automatic payment by bank account or card."),
       h("p", { class: "small muted" }, "Your card or bank number is entered on Authorize.net's secure page. We never see or store it."),
@@ -4729,7 +4754,7 @@ async function renderBilling(main) {
         } catch (ex) { if (w) w.close(); toast(ex.message, true); }
         btn.disabled = false;
       } }, b ? "Continue to billing ↗" : "Choose screens & set up payment ↗"),
-      row.screenLimit != null ? h("p", { class: "small muted", style: "margin-top:.75rem" }, (row.screenLimit === 0 ? "You can connect your TVs once your monthly payment is set up." : "Right now you can connect " + row.screenLimit + " TV" + (row.screenLimit === 1 ? "" : "s") + ".") + " After you finish, the number of TVs you can connect matches the screens you chose (it can take a few minutes).") : null) : null;
+      row.screenLimit != null && row.trial !== "on" ? h("p", { class: "small muted", style: "margin-top:.75rem" }, (row.screenLimit === 0 ? "You can connect your TVs once your monthly payment is set up." : "Right now you can connect " + row.screenLimit + " TV" + (row.screenLimit === 1 ? "" : "s") + ".") + " After you finish, the number of TVs you can connect matches the screens you chose (it can take a few minutes).") : null) : null;
     if (setupCard && !b) { main.replaceChildren(head, warn || "", setupCard); return; }
     // A client's own login: only whether the account is active and how they pay.
     if (!isStaff()) {

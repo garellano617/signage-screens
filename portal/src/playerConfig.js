@@ -3,6 +3,7 @@ const crypto = require("node:crypto");
 const { all, get, now } = require("./db");
 const { parseLayers, withImages, sanitizeLayers, attachImage, applyHolidays } = require("./layers");
 const Holidays = require("../public/holidays");
+const trial = require("./trial");
 
 /** Today's date on this TV: its own time zone (from its check-ins), or BUSINESS_TZ, or US Eastern. */
 function screenToday(screen) {
@@ -86,9 +87,33 @@ function playlistForPlayer(playlistId) {
   };
 }
 
+/** What a TV shows when its client's free trial ended and monthly payment isn't set up yet. */
+function trialOverLayers() {
+  const block = (text, y, fs, color) => ({ kind: "text", text, position: "center", x: 5, y, w: 90, size: "m", fs, font: "sans",
+    align: "center", bold: true, italic: false, color, bg: "#000000", bgOpacity: 0, from: 0, to: 0 });
+  return sanitizeLayers({
+    video: { enabled: false, region: "full" },
+    specials: { enabled: false, items: [] },
+    holidays: [],
+    text: { enabled: true, cycle: 0, ticker: { enabled: false, text: "" }, blocks: [
+      block("Your free trial has ended", 30, 6, "#ffffff"),
+      block("To keep showing your designs, log in to the portal and set up your monthly payment under Billing.", 52, 3, "#d1d5db")
+    ] },
+    effects: { enabled: false, type: "snow" }
+  }, () => false);
+}
+
 /** Everything a player needs, plus a version hash so it only re-downloads when something changed. */
 function buildConfig(screen) {
   if (!screen.paired_at) return { paired: false, pairingCode: screen.pairing_code, version: "unpaired-" + screen.pairing_code };
+  // Free trial over and not paying yet: only the "trial ended" message.
+  const owner = screen.customer_id ? get("SELECT self_signup, trial_ends, screen_limit FROM customers WHERE id = ?", screen.customer_id) : null;
+  if (trial.trialState(owner) === "over") {
+    const cfg = { paired: true, screen: { id: screen.id, name: screen.name, orientation: screen.orientation, volume: 0 },
+      defaultPlaylist: null, schedules: [], layers: trialOverLayers(), trialOver: true };
+    cfg.version = crypto.createHash("sha1").update(JSON.stringify(cfg)).digest("hex");
+    return cfg;
+  }
   // Playlists and schedules aren't used for screens any more: each screen shows its design. (The data is kept.)
   const schedules = [];
   // A screen in a video wall plays the wall's playlist, cropped to its tile, in step with the other screens.

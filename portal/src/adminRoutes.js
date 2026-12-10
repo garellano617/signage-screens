@@ -33,6 +33,7 @@ const str = (v, max, label) => {
 
 // ---------- auth ----------
 const twostep = require("./twostep");
+const trial = require("./trial");
 const failures = new Map(); // ip -> { count, until }
 router.post("/auth/login", async (req, res) => {
   const key = req.ip || "?";
@@ -92,7 +93,7 @@ router.post("/auth/resend", async (req, res) => {
 // is running on the billing app, the limit rises to the screens they chose. You can also raise it on the Clients page.
 const signups = new Map(); // ip -> { count, until }
 const signupOpen = () => String(process.env.SIGNUP_OPEN || "true").toLowerCase() !== "false";
-router.get("/auth/signup", (req, res) => res.json({ open: signupOpen() }));
+router.get("/auth/signup", (req, res) => res.json({ open: signupOpen(), trialDays: trial.trialDays(), trialScreens: trial.TRIAL_SCREENS }));
 router.post("/auth/signup", (req, res) => {
   if (!signupOpen()) throw new HttpError(403, "New accounts are closed. Please contact us.");
   const key = req.ip || "?", s = signups.get(key);
@@ -107,12 +108,16 @@ router.post("/auth/signup", (req, res) => {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad("Enter a valid email.");
   if (password.length < 8) throw bad("Password must be at least 8 characters.");
   if (password.length > 200) throw bad("Password is too long.");
+  if (req.body.agree !== true && req.body.agree !== "on" && req.body.agree !== "true") throw bad("Please read the free trial and billing terms and tick the box to agree.");
   if (get("SELECT id FROM users WHERE email = ?", email)) throw bad("There is already an account with that email. Log in instead.");
   const lim = process.env.SIGNUP_SCREEN_LIMIT === undefined ? "0" : String(process.env.SIGNUP_SCREEN_LIMIT).trim();
   const screenLimit = lim === "" ? null : Math.max(0, Math.min(10000, parseInt(lim, 10) || 0));
+  // Free trial: 1 screen for TRIAL_DAYS days while they haven't paid (only when new accounts start with 0 screens).
+  const days = screenLimit === 0 ? trial.trialDays() : 0;
+  const trialEnds = days ? now() + days * trial.DAY : null;
   const uid = tx(() => {
-    const c = run("INSERT INTO customers (name, contact_name, email, phone, notes, screen_limit, active, created_at, self_signup) VALUES (?,?,?,?,?,?,1,?,1)",
-      business, name, email, phone, "Signed up online " + new Date().toISOString().slice(0, 10) + ".", screenLimit, now());
+    const c = run("INSERT INTO customers (name, contact_name, email, phone, notes, screen_limit, active, created_at, self_signup, trial_ends) VALUES (?,?,?,?,?,?,1,?,1,?)",
+      business, name, email, phone, "Signed up online " + new Date().toISOString().slice(0, 10) + (days ? "; agreed to the " + days + "-day free trial terms." : "; agreed to the billing terms."), screenLimit, now(), trialEnds);
     return run("INSERT INTO users (email, name, password_hash, role, customer_id, created_at) VALUES (?, ?, ?, 'admin', ?, ?)",
       email, name, auth.hashPassword(password), c.lastInsertRowid, now()).lastInsertRowid;
   });
@@ -120,7 +125,7 @@ router.post("/auth/signup", (req, res) => {
   const user = get("SELECT u.*, c.name AS customer_name FROM users u JOIN customers c ON c.id = u.customer_id WHERE u.id = ?", uid);
   res.cookie("sid", auth.createSession(user.id), auth.sessionCookieOptions(req));
   // With the billing app connected, they go on to choose their screens and set up monthly payment.
-  res.status(201).json({ user: auth.publicUser(user), next: require("./billingLink").configured() ? "billing" : "" });
+  res.status(201).json({ user: auth.publicUser(user), next: require("./billingLink").configured() ? "billing" : "", trialDays: days });
 });
 
 // ---------- forgot password (emailed one-time link) ----------
@@ -259,6 +264,7 @@ function customerOut(c) {
     id: c.id, name: c.name, contactName: c.contact_name, email: c.email, phone: c.phone, notes: c.notes,
     type: c.biz_type || "restaurant", lang: c.lang || "en", cell: c.cell || "", smsOk: !!c.sms_ok, address: c.address || "",
     screenLimit: c.screen_limit, active: !!c.active, createdAt: c.created_at, billingClientId: c.billing_client_id || null,
+    trial: trial.trialState(c), trialEnds: c.trial_ends || null,
     screens: screens.length, online: screens.filter(isOnline).length,
     users: get("SELECT COUNT(*) n FROM users WHERE customer_id = ?", c.id).n,
     playlists: get("SELECT COUNT(*) n FROM playlists WHERE customer_id = ?", c.id).n,
@@ -710,6 +716,12 @@ function checkScreenLimit(cid) {
   const c = loadCustomer(cid);
   if (c.screen_limit === null) return;
   const used = get("SELECT COUNT(*) n FROM screens WHERE customer_id = ? AND paired_at IS NOT NULL", cid).n;
+  const tr = trial.trialState(c);
+  if (tr === "on") {
+    if (used < trial.TRIAL_SCREENS) return;
+    throw bad("Your free trial includes " + trial.TRIAL_SCREENS + " screen. To add more, set up your monthly payment under Billing.");
+  }
+  if (tr === "over") throw bad("Your free trial has ended. Set up your monthly payment under Billing to keep using your TVs.");
   if (c.screen_limit === 0 && c.self_signup) throw bad("Set up your monthly payment under Billing first. Then you can connect your TVs (it can take a few minutes after you finish).");
   if (used >= c.screen_limit) throw bad(`${c.name} already has ${used} of ${c.screen_limit} screens. To add more, choose more screens under Billing (or your provider can raise the limit).`);
 }
@@ -1264,7 +1276,9 @@ router.get("/billing", async (req, res) => {
     // Suggest a billing client with the same name when not linked yet.
     const suggest = !c.billing_client_id && req.isStaff ? st.clients.find(x => x.name.trim().toLowerCase() === c.name.trim().toLowerCase()) : null;
     const lim = get("SELECT screen_limit FROM customers WHERE id = ?", c.id);
+    const tr = trial.trialState(c);
     return { customerId: c.id, name: c.name, linked: !!c.billing_client_id, screenLimit: lim ? lim.screen_limit : null,
+      trial: tr, trialEnds: c.trial_ends || null, trialDaysLeft: tr === "on" ? trial.daysLeft(c) : 0, trialScreens: trial.TRIAL_SCREENS,
       // Their own login may open the setup page until monthly payment is running.
       canSetup: !req.isStaff && !!c.self_signup && req.user.role === "admin" && (!b || b.status === "pending"), missing: !!c.billing_client_id && !b && st.ok,
       billing: req.isStaff ? b : clientView(b), suggest: suggest ? { id: suggest.id, name: suggest.name } : null };

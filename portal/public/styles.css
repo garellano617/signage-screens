@@ -707,3 +707,13 @@ html.ed-hide-nav .layout > .nav { display: none; }
 .stick-buy { display: flex; gap: .9rem; align-items: center; flex-wrap: wrap; padding: .6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .stick-buy img { width: 150px; height: auto; flex: 0 0 auto; }
 .stick-buy > div { flex: 1 1 180px; min-width: 0; }
+
+/* Sign-up: free trial and billing terms */
+.signup-terms { font-size: .85rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); padding: .6rem .8rem; margin: .25rem 0 .6rem; }
+.signup-terms ul { margin: .35rem 0 0; padding-left: 1.1rem; line-height: 1.45; }
+.signup-terms li + li { margin-top: .2rem; }
+.signup-agree { align-items: flex-start; font-size: .85rem; margin-bottom: .75rem; }
+.signup-agree input { margin-top: .15rem; flex: none; }
+.trial-note { border-left: 4px solid #16a34a; background: var(--surface-2); padding: .5rem .75rem; border-radius: 6px; margin-bottom: .9rem; }
+.trial-note.over { border-left-color: var(--danger); }
+.trial-note p { margin: .25rem 0 0; font-size: .9rem; }

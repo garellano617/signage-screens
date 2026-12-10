@@ -87,3 +87,26 @@ Object.assign(window.I18N_PT.exact, {
   "A design can have up to 8 tickers.": "Um design pode ter até 8 letreiros.",
   "A design can have up to 6 effects.": "Um design pode ter até 6 efeitos."
 });
+Object.assign(window.I18N_PT.exact, {
+  "Free trial and billing": "Teste grátis e cobrança",
+  "You can set up your designs right away. To connect a TV, set up a monthly payment under Billing.": "Você pode preparar seus designs agora mesmo. Para conectar uma TV, configure um pagamento mensal em Cobrança.",
+  "When the free trial ends, your TV shows a \"free trial ended\" message until you set up a monthly payment under Billing.": "Quando o teste grátis termina, sua TV mostra uma mensagem de \"teste grátis encerrado\" até você configurar um pagamento mensal em Cobrança.",
+  "Nothing is charged when the trial ends. We never charge you unless you set up a payment yourself.": "Nada é cobrado quando o teste termina. Nunca cobramos nada a menos que você mesmo configure um pagamento.",
+  "Before you pay, you choose your screens and plan and see the monthly price.": "Antes de pagar, você escolhe suas telas e seu plano e vê o preço mensal.",
+  "Once you set it up, payment is taken automatically every month from the bank account or card you choose.": "Depois de configurado, o pagamento é cobrado automaticamente todo mês na conta bancária ou cartão que você escolher.",
+  "To change or cancel your plan, contact us.": "Para mudar ou cancelar seu plano, fale conosco.",
+  "I have read and agree to the free trial and billing terms above and the ": "Li e aceito os termos do teste grátis e de cobrança acima e a ",
+  "Your free trial has ended": "Seu teste grátis terminou",
+  "Set up your monthly payment to keep showing your designs on your TV.": "Configure seu pagamento mensal para continuar mostrando seus designs na TV.",
+  "Free trial": "Teste grátis",
+  "Trial ended": "Teste encerrado",
+  "Please read the free trial and billing terms and tick the box to agree.": "Leia os termos do teste grátis e de cobrança e marque a caixa para aceitar.",
+  "Your free trial includes 1 screen. To add more, set up your monthly payment under Billing.": "Seu teste grátis inclui 1 tela. Para adicionar mais, configure seu pagamento mensal em Cobrança.",
+  "Your free trial has ended. Set up your monthly payment under Billing to keep using your TVs.": "Seu teste grátis terminou. Configure seu pagamento mensal em Cobrança para continuar usando suas TVs."
+});
+window.I18N_PT.patterns.push(
+  ["Free for {0} days on {1} screen. No payment needed to start.", "Grátis por {0} dias em {1} tela. Não é preciso pagar para começar."],
+  ["Welcome! Your {0}-day free trial has started. You can connect 1 TV.", "Bem-vindo! Seu teste grátis de {0} dias começou. Você pode conectar 1 TV."],
+  ["Free trial: {0} day(s) left", "Teste grátis: faltam {0} dia(s)"],
+  ["Free trial until {0}", "Teste grátis até {0}"],
+  ["You can use {0} TV for free until {1}. After that, your TV shows a \"free trial ended\" message until you set up your monthly payment. Nothing is charged unless you set it up.", "Você pode usar {0} TV grátis até {1}. Depois disso, sua TV mostra uma mensagem de \"teste grátis encerrado\" até você configurar seu pagamento mensal. Nada é cobrado a menos que você configure."]);

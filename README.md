@@ -38,6 +38,7 @@ Every screen, playlist and media file belongs to a **client** (a business you pu
 - **Reports (proof of play):** the player reports every item it played. Plays and time per day, per content, per screen. CSV export. Kept 13 months.
 - **White label:** portal name, logo (PNG/JPG/WebP) and main color, shown on the login page, the menu and the browser tab.
 - **Billing:** reads each client's plan, monthly amount and paid/overdue status from the Premier Signage Billing app (read-only). Set `BILLING_URL` and `BILLING_KEY` here, and the same key as `SIGNAGE_INTEGRATION_KEY` in the billing app. Then link each client on the Billing page.
+- **Free trial (self sign-up):** a business that signs up on its own can connect 1 TV free for 30 days (`TRIAL_DAYS`, default 30; 0 turns it off), with no payment needed. The sign-up form shows the free trial and billing terms, and they must tick "I have read and agree" (noted on the client). Their Billing page shows the days left. When the trial ends and no monthly payment is set up, their TV shows a "Your free trial has ended" message instead of their design, and no TV can be added. Once they pay (or your team raises their screen limit on the Clients page), the design comes back. Staff see a "Free trial" or "Trial ended" tag on the Clients page. Stored as `customers.trial_ends`.
 
 ## Screen layers
 

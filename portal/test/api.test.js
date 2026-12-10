@@ -1321,10 +1321,14 @@ test("sign up: a new client makes their own account and only sees their own side
   cookie = ""; scopeId = null;
   try {
     assert.equal((await call("GET", "/api/auth/signup")).body.open, true);
-    assert.equal((await call("POST", "/api/auth/signup", { business: "Cafe Sol", name: "Ana", email: "bad", password: "longenough1" })).status, 400);
-    assert.equal((await call("POST", "/api/auth/signup", { business: "Cafe Sol", name: "Ana", email: "ana@cafesol.test", password: "short" })).status, 400);
-    assert.equal((await call("POST", "/api/auth/signup", { business: "Cafe Sol", name: "Ana", email: "admin@test.local", password: "longenough1" })).status, 400, "email already used");
-    const r = await call("POST", "/api/auth/signup", { business: "Cafe Sol", name: "Ana", email: "Ana@CafeSol.test", phone: "555-0100", password: "longenough1" });
+    assert.equal((await call("GET", "/api/auth/signup")).body.trialDays, 30);
+    const noAgree = await call("POST", "/api/auth/signup", { business: "Cafe Sol", name: "Ana", email: "ana2@cafesol.test", password: "longenough1" });
+    assert.equal(noAgree.status, 400);
+    assert.match(noAgree.body.error, /tick the box/);
+    assert.equal((await call("POST", "/api/auth/signup", { business: "Cafe Sol", name: "Ana", email: "bad", password: "longenough1", agree: true })).status, 400);
+    assert.equal((await call("POST", "/api/auth/signup", { business: "Cafe Sol", name: "Ana", email: "ana@cafesol.test", password: "short", agree: true })).status, 400);
+    assert.equal((await call("POST", "/api/auth/signup", { business: "Cafe Sol", name: "Ana", email: "admin@test.local", password: "longenough1", agree: true })).status, 400, "email already used");
+    const r = await call("POST", "/api/auth/signup", { business: "Cafe Sol", name: "Ana", email: "Ana@CafeSol.test", phone: "555-0100", password: "longenough1", agree: true });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.user.isStaff, false);
     assert.equal(r.body.user.role, "admin");
@@ -1347,7 +1351,7 @@ test("forgot password: emailed one-time link sets a new password and logs out ev
   cookie = ""; scopeId = null;
   try {
     // A login to reset (made through sign-up).
-    await call("POST", "/api/auth/signup", { business: "Reset Co", name: "Bo", email: "bo@reset.test", password: "first-pass-1" });
+    await call("POST", "/api/auth/signup", { business: "Reset Co", name: "Bo", email: "bo@reset.test", password: "first-pass-1", agree: true });
     const oldCookie = cookie; cookie = "";
     assert.equal((await call("POST", "/api/auth/forgot", { email: "nobody@reset.test" })).status, 200, "same answer for unknown emails");
     assert.equal((await call("POST", "/api/auth/forgot", { email: "BO@reset.test" })).status, 200);
@@ -1401,11 +1405,15 @@ test("self sign-up client opens their billing setup page; screen limit follows w
   const saved = { cookie, scopeId };
   cookie = ""; scopeId = null;
   try {
-    const r = await call("POST", "/api/auth/signup", { business: "Pay Co", name: "Cy", email: "cy@pay.test", password: "pay-pass-123" });
+    const r = await call("POST", "/api/auth/signup", { business: "Pay Co", name: "Cy", email: "cy@pay.test", password: "pay-pass-123", agree: true });
     assert.equal(r.body.next, "billing");
     let b = await call("GET", "/api/billing");
     assert.equal(b.body.rows[0].canSetup, true);
     assert.equal(b.body.rows[0].screenLimit, 0, "no TV until they pay");
+    assert.equal(b.body.rows[0].trial, "on");
+    assert.equal(b.body.rows[0].trialDaysLeft, 30);
+    // Free trial: 1 screen, the second is blocked.
+    assert.equal((await call("POST", "/api/screens/plan", { name: "Trial TV" })).status, 201);
     const blocked = await call("POST", "/api/screens/plan", { name: "Front" });
     assert.equal(blocked.status, 400);
     assert.match(blocked.body.error, /monthly payment under Billing/);
@@ -1419,6 +1427,7 @@ test("self sign-up client opens their billing setup page; screen limit follows w
     b = await call("GET", "/api/billing");
     assert.equal(b.body.rows[0].canSetup, false);
     assert.equal(b.body.rows[0].screenLimit, 4);
+    assert.equal(b.body.rows[0].trial, "none", "paying: the trial doesn't matter any more");
     assert.equal(b.body.rows[0].billing.status, "active");
     // Customers your team made can't use self setup.
     cookie = saved.cookie;
@@ -1932,4 +1941,39 @@ test("several tickers and effects, each with its time on the timeline; the first
   assert.equal(l.text.tickers.length, 8);
   assert.equal(l.effects.items.length, 6);
   assert.ok(l.effects.items.every(x => x.mediaId === null));
+});
+
+test("free trial: 1 TV for 30 days, then the TV shows a 'trial ended' message until they pay", async () => {
+  const { get, run } = require("../src/db");
+  const saved = { cookie, scopeId };
+  cookie = ""; scopeId = null;
+  try {
+    const r = await call("POST", "/api/auth/signup", { business: "Trial Taco", name: "Tia", email: "tia@trial.test", password: "trial-pass-1", agree: true });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.trialDays, 30);
+    const c = get("SELECT * FROM customers WHERE name = 'Trial Taco'");
+    assert.ok(Math.abs(c.trial_ends - (Date.now() + 30 * 864e5)) < 60e3, "ends in 30 days");
+    assert.match(c.notes, /agreed to the 30-day free trial terms/);
+    // Connect a TV during the trial.
+    const reg = await call("POST", "/api/player/register", { deviceId: "android-trial0001", model: "Trial TV", appVersion: "1.0.0" });
+    const paired = await call("POST", "/api/screens/pair", { code: reg.body.pairingCode, name: "Counter" });
+    assert.equal(paired.status, 201, JSON.stringify(paired.body));
+    const auth = { authorization: "Bearer " + reg.body.token };
+    let cfg = (await call("GET", "/api/player/config", undefined, auth)).body;
+    assert.ok(!cfg.trialOver);
+    // The trial ends without payment: the TV shows only the message, and no TV can be added.
+    run("UPDATE customers SET trial_ends = ? WHERE id = ?", Date.now() - 1000, c.id);
+    cfg = (await call("GET", "/api/player/config", undefined, auth)).body;
+    assert.equal(cfg.trialOver, true);
+    assert.equal(cfg.layers.video.enabled, false);
+    assert.match(cfg.layers.text.blocks.map(x => x.text).join(" "), /free trial has ended/);
+    const blocked = await call("POST", "/api/screens/plan", { name: "Another" });
+    assert.equal(blocked.status, 400);
+    assert.match(blocked.body.error, /free trial has ended/);
+    // Once they pay (your team or billing raises the limit), the TV goes back to their design.
+    run("UPDATE customers SET screen_limit = 1 WHERE id = ?", c.id);
+    cfg = (await call("GET", "/api/player/config", undefined, auth)).body;
+    assert.ok(!cfg.trialOver);
+    assert.doesNotMatch(JSON.stringify(cfg.layers), /free trial has ended/);
+  } finally { cookie = saved.cookie; scopeId = saved.scopeId; }
 });
