@@ -1061,8 +1061,16 @@ test("designs saved as templates: per client with pictures, or shared without", 
   const shared = (await call("POST", "/api/layer-templates", { name: "Shared lunch", shared: true, layers })).body;
   assert.equal(shared.category, "Global templates");
   assert.equal(shared.global, true);
-  assert.equal(shared.layers.text.blocks.length, 1, "pictures left out");
-  assert.equal(shared.layers.effects.mediaId, null);
+  // Global templates are complete: the client's picture is copied into global media (one copy, used twice).
+  assert.equal(shared.layers.text.blocks.length, 2, "picture kept");
+  assert.equal(shared.copiedToGlobal, 1);
+  const gCopy = shared.layers.text.blocks[1].mediaId;
+  assert.notEqual(gCopy, logo.id);
+  assert.equal(shared.layers.effects.mediaId, gCopy);
+  // (Clean up: the other tests upload the same picture and expect it to be the client's own.)
+  assert.equal((await call("DELETE", "/api/layer-templates/" + shared.savedId)).status, 200);
+  assert.equal((await call("DELETE", "/api/media/" + gCopy)).status, 200);
+  await call("POST", "/api/layer-templates", { name: "Shared lunch", shared: true, layers: { text: { enabled: true, blocks: [{ kind: "text", text: "Lunch" }] } } });
   let list = (await call("GET", "/api/layer-templates")).body;
   assert.deepEqual(list.slice(0, 2).map(t => t.name).sort(), ["Lunch board", "Shared lunch"]);
   assert.ok(list.length > 10, "ready-made templates still there");
@@ -1764,7 +1772,11 @@ test("global media: staff admins upload it, every client can use it, nobody else
   scopeId = A.id;
   const tpl = (await call("POST", "/api/layer-templates", { name: "Global tpl", shared: true,
     layers: { text: { enabled: true, blocks: [{ kind: "image", mediaId: g.body[0].id, w: 20 }, { kind: "image", mediaId: own.id, w: 20 }] } } })).body;
-  assert.deepEqual(tpl.layers.text.blocks.map(b => b.image && b.image.name), ["Holiday banner"]);
+  // (A's own picture is copied into global media, so the global template is complete.)
+  assert.deepEqual(tpl.layers.text.blocks.map(b => b.image && b.image.name), ["Holiday banner", "A only"]);
+  assert.equal(tpl.copiedToGlobal, 1);
+  assert.equal(tpl.layers.text.blocks[0].mediaId, g.body[0].id);
+  assert.notEqual(tpl.layers.text.blocks[1].mediaId, own.id);
   // A client login: can see and use it, can't upload to global, rename or delete it.
   const pw = "glob-pass-123";
   assert.ok((await call("POST", "/api/users", { email: "globb@test.local", password: pw, role: "admin", customerId: B.id })).status < 300);
@@ -1792,6 +1804,57 @@ test("global media: staff admins upload it, every client can use it, nobody else
   assert.equal(after.global, true);
   assert.equal(after.customerId, null);
   cookie = ""; scopeId = null;
+});
+
+test("global template: keeps the client's pictures, videos, text and timeline; clients change only their own copy", async () => {
+  cookie = ""; scopeId = null;
+  await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
+  const png = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000" + "1f15c4890000000a49444154789c6300010000050001" + "0d0a2db40000000049454e44ae426082", "hex");
+  const up = async (name, bytes, type) => { const fd = new FormData(); fd.append("files", new Blob([bytes], { type }), name); return (await call("POST", "/api/media", fd)).body[0]; };
+  const Maker = (await call("POST", "/api/customers", { name: "Tpl Maker" })).body, User = (await call("POST", "/api/customers", { name: "Tpl User" })).body;
+  scopeId = Maker.id;
+  const pic = await up("Maker logo.png", Buffer.concat([png, Buffer.from("maker")]), "image/png");
+  const vid = await up("Maker clip.mp4", Buffer.from("not really a video, but stored like one"), "video/mp4");
+  const design = { text: { enabled: true, cycle: 20,
+    scenes: [{ id: 1, name: "Open", len: 12, tr: "fade" }, { id: 2, name: "Deals", len: 8, tr: "slide" }],
+    blocks: [{ kind: "text", text: "Fresh bread", from: 1, to: 9, enter: "fade", sc: 1, track: 0 },
+      { kind: "image", mediaId: pic.id, w: 25, x: 5, y: 5, sc: 1, track: 1 },
+      { kind: "video", mediaId: vid.id, w: 40, h: 22.5, sc: 2, track: 2, from: 12, to: 20 }] } };
+  const t = await call("POST", "/api/layer-templates", { name: "Bakery promo", global: true, layers: design });
+  assert.equal(t.status, 201, JSON.stringify(t.body));
+  assert.equal(t.body.copiedToGlobal, 2, "the picture and the video were added to global media");
+  const tb = t.body.layers.text.blocks;
+  assert.deepEqual(tb.map(b => b.kind), ["text", "image", "video"], "text, picture and video all kept");
+  assert.ok(tb[1].image && tb[2].image, "files attached");
+  assert.deepEqual(t.body.layers.text.scenes.map(s => s.name), ["Open", "Deals"]);
+  assert.equal(t.body.layers.text.cycle, 20);
+  assert.deepEqual([tb[0].from, tb[0].to, tb[0].enter], [1, 9, "fade"], "timing kept");
+  // The maker's originals stay private; the copies are global.
+  const gl = (await call("GET", "/api/media")).body.filter(m => m.global);
+  assert.ok(gl.some(m => m.id === tb[1].mediaId && m.name === "Maker logo") && gl.some(m => m.id === tb[2].mediaId && m.kind === "video"));
+  assert.ok(![pic.id, vid.id].includes(tb[1].mediaId) && ![pic.id, vid.id].includes(tb[2].mediaId));
+  // Saving it again uses the same global files (no more copies).
+  const t2 = (await call("POST", "/api/layer-templates", { name: "Bakery promo 2", global: true, layers: design })).body;
+  assert.equal(t2.copiedToGlobal, 0);
+  assert.deepEqual(t2.layers.text.blocks.map(b => b.mediaId), tb.map(b => b.mediaId));
+  // Deleting the maker's original doesn't break the global template.
+  assert.equal((await call("DELETE", "/api/media/" + pic.id)).status, 200);
+  // Another client uses it: the whole design, then changes the words on their own copy.
+  scopeId = User.id;
+  const fromList = (await call("GET", "/api/layer-templates")).body.find(x => x.name === "Bakery promo");
+  assert.deepEqual(fromList.layers.text.blocks.map(b => b.kind), ["text", "image", "video"]);
+  const scr = (await call("POST", "/api/screens/plan", { name: "User TV" })).body;
+  const mineCopy = JSON.parse(JSON.stringify(fromList.layers));
+  mineCopy.text.blocks[0].text = "Our own words";
+  const saved = await call("PUT", "/api/screens/" + scr.id + "/layers", mineCopy);
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual(saved.body.text.blocks.map(b => b.kind), ["text", "image", "video"], "client's screen gets the global picture and video");
+  assert.equal(saved.body.text.blocks[0].text, "Our own words");
+  assert.deepEqual(saved.body.text.scenes.map(s => s.name), ["Open", "Deals"]);
+  // The global template is unchanged.
+  const after = (await call("GET", "/api/layer-templates")).body.find(x => x.name === "Bakery promo");
+  assert.equal(after.layers.text.blocks[0].text, "Fresh bread");
+  assert.ok(after.layers.text.blocks[1].image, "still has its picture");
 });
 
 test("global templates: only staff admins add or remove them; ready-made ones can be removed and brought back", async () => {

@@ -2733,13 +2733,14 @@ async function renderLayers(main, id, kind) {
         field("Description (optional)", h("input", { name: "description", maxlength: 200, placeholder: "What it's for" })),
         globalAdmin() ? h("div", { class: "tpl-where" },
           where("mine", "📁 " + clientName() + " templates", "Only this client sees it.", tplScope !== "global"),
-          where("global", "🌐 Global templates", "Every client sees it. This client's own pictures are left out; global pictures stay.", tplScope === "global")) : null,
+          where("global", "🌐 Global templates", "Every client sees it, with all its text, pictures, videos and timing. This client's own pictures and videos in it are added to Global media. Clients who use it get their own copy to change: the template itself never changes.", tplScope === "global")) : null,
         h("p", { class: "small muted", style: "margin:.5rem 0 0" }, "Saves the layers as they are now (text, pictures, specials, effects, timing). The screen itself doesn't change.")),
       { submit: "Save template", onSubmit: f => api("POST", "/layer-templates", { name: f.get("name"), description: f.get("description"), global: f.get("where") === "global", layers: L }) });
     if (!r) return;
     templates = await loadTemplates().catch(() => templates);
     tab = "templates"; tplScope = r.global ? "global" : "mine"; drawSide();
-    toast("Saved as template “" + r.name + "”. It's in " + (r.global ? "Global templates, for every client." : clientName() + " templates."));
+    toast("Saved as template “" + r.name + "”. It's in " + (r.global ? "Global templates, for every client." : clientName() + " templates.")
+      + (r.copiedToGlobal ? " " + r.copiedToGlobal + " picture(s)/video(s) were added to Global media." : ""));
   }
   function templatesPanel() {
     const mineT = templates.filter(tp => !tp.global), globalT = templates.filter(tp => tp.global);
@@ -2774,7 +2775,7 @@ async function renderLayers(main, id, kind) {
           const has = L.specials.enabled || L.text.enabled || L.effects.enabled;
           if (has && !await confirmDlg("Use the “" + tp.name + "” template?", "It replaces this design. You can undo it until you save.", "Use template")) return;
           applyDesign(tp.layers, "Template “" + tp.name + "”");
-          toast("Template applied. Change the words, then save.");
+          toast(tp.global ? "Template applied. Your changes stay on this design only: the global template doesn't change." : "Template applied. Change the words, then save.");
         } }, box, h("strong", { class: "small" }, tp.name), fx ? h("span", { class: "small muted" }, " · " + fx) : null);
         if (!tp.canDelete) return btn;
         // Saved templates can be deleted; admins remove ready-made ones from the global templates (and can bring them back).

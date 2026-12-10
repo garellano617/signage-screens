@@ -52,3 +52,8 @@ Object.assign(window.I18N_PT.exact, {
 window.I18N_PT.patterns.push(
   ["Uploaded {0} file(s) (already in Global media, so it was used from there: no extra space). Click one to place it on the screen.", "{0} arquivo(s) enviado(s) (já estavam na Mídia global, então foram usados de lá: sem espaço extra). Clique em um para colocá-lo na tela."],
   ["Uploaded {0} file(s). Some were already in Global media, so they're used from there (no extra space).", "{0} arquivo(s) enviado(s). Alguns já estavam na Mídia global, então são usados de lá (sem espaço extra)."]);
+Object.assign(window.I18N_PT.exact, {
+  "Every client sees it, with all its text, pictures, videos and timing. This client's own pictures and videos in it are added to Global media. Clients who use it get their own copy to change: the template itself never changes.": "Todos os clientes o veem, com todo o texto, imagens, vídeos e tempos. As imagens e vídeos próprios deste cliente que ele tiver são adicionados à Mídia global. Os clientes que o usam recebem sua própria cópia para alterar: o modelo em si nunca muda.",
+  "Template applied. Your changes stay on this design only: the global template doesn't change.": "Modelo aplicado. Suas alterações ficam só neste design: o modelo global não muda."
+});
+window.I18N_PT.patterns.push(["Saved as template “{0}”. It's in Global templates, for every client. {1} picture(s)/video(s) were added to Global media.", "Salvo como modelo “{0}”. Está em Modelos globais, para todos os clientes. {1} imagem(ns)/vídeo(s) foram adicionados à Mídia global."]);

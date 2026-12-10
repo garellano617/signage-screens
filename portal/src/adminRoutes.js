@@ -1403,8 +1403,44 @@ router.post("/layer-templates", (req, res) => {
   const shared = !!(b.global || b.shared);
   if (shared && !globalAdmin(req)) throw new HttpError(403, "Only your team's admins can add global templates.");
   const cid = shared ? null : targetCustomer(req);
-  // Shared templates keep only global pictures and videos: a client's own pictures stay private.
-  let layers = sanitizeLayers(b.layers, clientMedia(shared ? null : cid));
+  // A global template is complete for every client: the client's own pictures and videos in it are copied into
+  // Global media (or the same file already there is used). Clients who use the template get their own copy of the
+  // design; their changes never touch the template or the global files.
+  let copied = 0, input = b.layers;
+  if (shared && input && typeof input === "object") {
+    input = JSON.parse(JSON.stringify(input));
+    const map = new Map();
+    const toGlobal = id => {
+      const n = Number(id);
+      if (!Number.isInteger(n) || n <= 0) return id;
+      if (map.has(n)) return map.get(n);
+      const m = get("SELECT * FROM media WHERE id = ? AND kind IN ('image', 'video')", n);
+      let out = n;
+      if (m && !m.is_global && m.file) {
+        const same = m.sha256 && get("SELECT id FROM media WHERE is_global = 1 AND sha256 = ? AND kind = ? ORDER BY id LIMIT 1", m.sha256, m.kind);
+        if (same) out = same.id;
+        else {
+          // Its own file, so deleting the client's original later doesn't remove the global one.
+          const file = crypto.randomBytes(12).toString("hex") + path.extname(m.file).toLowerCase();
+          try {
+            fs.copyFileSync(path.join(MEDIA_DIR, m.file), path.join(MEDIA_DIR, file));
+            out = Number(run("INSERT INTO media (name, kind, file, mime, size, sha256, customer_id, created_at, category, is_global) VALUES (?,?,?,?,?,?,NULL,?,?,1)",
+              m.name, m.kind, file, m.mime, m.size, m.sha256, now(), m.category).lastInsertRowid);
+            copied++;
+          } catch (e) { console.error("Copying media " + n + " to global media failed:", e.message); }
+        }
+      }
+      map.set(n, out);
+      return out;
+    };
+    const fix = x => { if (x && typeof x === "object" && x.mediaId) x.mediaId = toGlobal(x.mediaId); };
+    if (input.specials && Array.isArray(input.specials.items)) input.specials.items.forEach(fix);
+    if (input.text && Array.isArray(input.text.blocks)) input.text.blocks.forEach(x => { if (x && (x.kind === "image" || x.kind === "video")) fix(x); });
+    fix(input.effects);
+    if (Array.isArray(input.holidays)) input.holidays.forEach(fix);
+  }
+  // Global templates keep only global pictures and videos.
+  let layers = sanitizeLayers(input, clientMedia(shared ? null : cid));
   if (shared) {
     const glob = id => !!clientImage(null)(id);
     layers.specials.items.forEach(x => { if (!glob(x.mediaId)) x.mediaId = null; });
@@ -1414,7 +1450,7 @@ router.post("/layer-templates", (req, res) => {
   if (!shared && get("SELECT COUNT(*) AS n FROM saved_templates WHERE customer_id = ?", cid).n >= 100) throw bad("This client already has 100 saved templates. Delete some first.");
   const r = run("INSERT INTO saved_templates (customer_id, name, description, layers_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     cid, name, String(b.description || "").slice(0, 200), JSON.stringify(layers), req.user.id, now());
-  res.status(201).json(savedTemplateOut(get("SELECT * FROM saved_templates WHERE id = ?", r.lastInsertRowid), req));
+  res.status(201).json({ ...savedTemplateOut(get("SELECT * FROM saved_templates WHERE id = ?", r.lastInsertRowid), req), copiedToGlobal: copied });
 });
 
 router.delete("/layer-templates/:id", (req, res) => {
