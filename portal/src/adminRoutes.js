@@ -1437,6 +1437,7 @@ router.post("/layer-templates", (req, res) => {
     if (input.specials && Array.isArray(input.specials.items)) input.specials.items.forEach(fix);
     if (input.text && Array.isArray(input.text.blocks)) input.text.blocks.forEach(x => { if (x && (x.kind === "image" || x.kind === "video")) fix(x); });
     fix(input.effects);
+    if (input.effects && Array.isArray(input.effects.items)) input.effects.items.forEach(fix);
     if (Array.isArray(input.holidays)) input.holidays.forEach(fix);
   }
   // Global templates keep only global pictures and videos.
@@ -1446,6 +1447,7 @@ router.post("/layer-templates", (req, res) => {
     layers.specials.items.forEach(x => { if (!glob(x.mediaId)) x.mediaId = null; });
     layers.text.blocks = layers.text.blocks.filter(x => x.kind !== "image" || glob(x.mediaId));
     if (!glob(layers.effects.mediaId)) layers.effects.mediaId = null;
+    layers.effects.items.forEach(x => { if (!glob(x.mediaId)) x.mediaId = null; });
   }
   if (!shared && get("SELECT COUNT(*) AS n FROM saved_templates WHERE customer_id = ?", cid).n >= 100) throw bad("This client already has 100 saved templates. Delete some first.");
   const r = run("INSERT INTO saved_templates (customer_id, name, description, layers_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",

@@ -1109,7 +1109,8 @@ test("wall effects: saved, cleaned, sent to each screen with its part of the wal
   await call("PUT", "/api/walls/" + w.id + "/screens", { tiles: [{ screenId: a.s.id, col: 0, row: 0 }, { screenId: b.s.id, col: 1, row: 0 }] });
   // Unknown values are cleaned: bad type -> default, "every" kept within 10..300 seconds.
   const saved = (await call("PATCH", "/api/walls/" + w.id, { effects: { enabled: true, type: "santa", every: 5, snow: false, intensity: "loud" } })).body;
-  assert.deepEqual(saved.effects, { enabled: true, type: "santa", intensity: "medium", color: "#ffffff", every: 10, snow: false, shape: "mixed", pattern: "twinkle", rain: 3, wipe: 10, banner: "", mediaId: null, bannerBg: "#ffffff", bannerColor: "#b91c1c", image: null });
+  const one = { type: "santa", intensity: "medium", color: "#ffffff", every: 10, snow: false, shape: "mixed", pattern: "twinkle", rain: 3, wipe: 10, banner: "", mediaId: null, bannerBg: "#ffffff", bannerColor: "#b91c1c", from: 0, to: 0 };
+  assert.deepEqual(saved.effects, { enabled: true, ...one, image: null, items: [{ ...one, image: null }] });
   const cb = (await call("GET", "/api/player/config", undefined, b.auth)).body;
   assert.equal(cb.layers.effects.type, "santa");
   assert.deepEqual(cb.layers.view, { cols: 2, rows: 1, col: 1, row: 0, gap: 0.015, design: false }); // no wall design yet
@@ -1900,4 +1901,35 @@ test("global templates: only staff admins add or remove them; ready-made ones ca
   assert.equal((await call("DELETE", "/api/layer-templates/" + g.body.savedId)).status, 200);
   assert.equal((await call("DELETE", "/api/layer-templates/builtin/nope")).status, 404);
   cookie = ""; scopeId = null;
+});
+
+test("several tickers and effects, each with its time on the timeline; the first also stored the old way", () => {
+  const { sanitizeLayers } = require("../src/layers");
+  const ok = () => true;
+  // An old design (one ticker, one effect) becomes a list of one, shown the whole time.
+  let l = sanitizeLayers({ text: { enabled: true, ticker: { enabled: true, text: "Hi" } }, effects: { enabled: true, type: "hearts" } }, ok);
+  assert.deepEqual(l.text.tickers.map(t => [t.text, t.from, t.to]), [["Hi", 0, 0]]);
+  assert.deepEqual(l.effects.items.map(x => [x.type, x.from, x.to]), [["hearts", 0, 0]]);
+  // Several, with times (kept inside the timeline; "until the end" is stored as 0).
+  l = sanitizeLayers({ text: { enabled: true, cycle: 30,
+    ticker: { enabled: true }, tickers: [{ text: "A", to: 10 }, { text: "B", from: 10, to: 30, position: "top" }, { text: "C", from: 20, to: 5 }] },
+    effects: { enabled: true, items: [{ type: "snow" }, { type: "fireworks", from: 5, to: 15 }] } }, ok);
+  assert.deepEqual(l.text.tickers.map(t => [t.text, t.from, t.to, t.position]), [["A", 0, 10, "bottom"], ["B", 10, 0, "top"], ["C", 0, 0, "bottom"]]);
+  assert.equal(l.text.ticker.text, "A", "older TV apps see the first ticker");
+  assert.equal(l.text.ticker.enabled, true);
+  assert.deepEqual(l.effects.items.map(x => [x.type, x.from, x.to]), [["snow", 0, 0], ["fireworks", 5, 15]]);
+  assert.equal(l.effects.type, "snow", "older TV apps see the first effect");
+  // A page that only knows one ticker / effect changes the old fields: that wins for the first one, the others stay.
+  const again = sanitizeLayers({ ...l, text: { ...l.text, ticker: { ...l.text.ticker, text: "A2" } }, effects: { ...l.effects, type: "confetti" } }, ok);
+  assert.deepEqual(again.text.tickers.map(t => t.text), ["A2", "B", "C"]);
+  assert.deepEqual(again.effects.items.map(x => x.type), ["confetti", "fireworks"]);
+  // No timeline length: no times.
+  l = sanitizeLayers({ text: { enabled: true, tickers: [{ text: "A", from: 3, to: 9 }] }, effects: { enabled: true, items: [{ type: "snow", from: 2, to: 4 }] } }, ok);
+  assert.deepEqual([l.text.tickers[0].from, l.text.tickers[0].to, l.effects.items[0].from], [0, 0, 0]);
+  // Limits: 8 tickers, 6 effects; another client's picture on an effect is dropped.
+  l = sanitizeLayers({ text: { tickers: Array.from({ length: 12 }, (_, i) => ({ text: "T" + i })) },
+    effects: { items: Array.from({ length: 9 }, () => ({ type: "plane", mediaId: 77 })) } }, id => id !== 77);
+  assert.equal(l.text.tickers.length, 8);
+  assert.equal(l.effects.items.length, 6);
+  assert.ok(l.effects.items.every(x => x.mediaId === null));
 });

@@ -195,7 +195,7 @@
     };
     place();
     var inner = render(big, Object.assign({}, layers, { view: null, effects: { enabled: false } }), Object.assign({}, opts, { wallInner: true, syncVideos: true }));
-    var fx = render(fxBox, { video: layers.video, specials: { enabled: false }, text: { enabled: false }, effects: layers.effects,
+    var fx = render(fxBox, { video: layers.video, specials: { enabled: false }, text: { enabled: false, cycle: (layers.text && layers.text.cycle) || 0 }, effects: layers.effects,
       view: { cols: v.cols, rows: v.rows, col: v.col, row: v.row, gap: v.gap } }, opts);
     var ro = global.ResizeObserver ? new ResizeObserver(place) : null;
     if (ro) ro.observe(root); else global.addEventListener("resize", place);
@@ -273,6 +273,17 @@
     return function () { clearInterval(iv); try { global.SignageNative.videos("[]"); } catch (e) { /* not on the TV */ } };
   }
 
+  // Several tickers and effects, each shown from..to seconds into the timeline (none set: all the time).
+  // Older saved designs have just one (text.ticker / effects): that one is the whole list.
+  function tickerList(tx) {
+    if (!tx || !tx.enabled || !tx.ticker || !tx.ticker.enabled) return [];
+    var list = tx.tickers && tx.tickers.length ? tx.tickers : [tx.ticker];
+    return list.filter(function (t) { return t && (t.text || "").trim(); });
+  }
+  function effectList(ef) { return !ef || !ef.enabled ? [] : ef.items && ef.items.length ? ef.items : [ef]; }
+  function spanOf(x, cycle) { return cycle && (x.from || x.to) ? [x.from || 0, x.to || cycle] : null; }
+  function inSpan(sp, cycle, now) { if (!sp) return true; var s = ((now % cycle) + cycle) % cycle; return s >= sp[0] && s < sp[1]; }
+
   function render(root, layers, opts) {
     opts = opts || {};
     // Video wall with a design: draw the whole wall's design in a box the size of the wall, shifted so this screen
@@ -285,16 +296,16 @@
     // The design's background colour (screens show only their design); none = whatever is behind (black on the TV).
     root.style.background = layers.background || "";
 
-    // Room taken by a ticker, so specials and text at that edge move out of its way.
-    var tick = layers.text && layers.text.enabled && layers.text.ticker && layers.text.ticker.enabled && (layers.text.ticker.text || "").trim() ? layers.text.ticker : null;
-    var tickH = tick ? 1.9 * (TICKER_SIZE[tick.size] || TICKER_SIZE.m) : 0; // in % of screen width
+    // Room taken by tickers, so specials and text at that edge move out of their way (the tallest ticker at each edge).
+    var tickList = tickerList(layers.text), tickH = { top: 0, bottom: 0 }; // in % of screen width
+    tickList.forEach(function (t) { tickH[t.position] = Math.max(tickH[t.position] || 0, 1.9 * (TICKER_SIZE[t.size] || TICKER_SIZE.m)); });
     var avoiders = [];
-    var avoid = function (node, edge, gapPct) { if (tick && tick.position === edge) avoiders.push([node, edge, gapPct]); };
+    var avoid = function (node, edge, gapPct) { if (tickH[edge]) avoiders.push([node, edge, gapPct]); };
 
     function fit() {
       var unit = root.clientWidth / 100;
       root.style.fontSize = unit + "px";
-      avoiders.forEach(function (a) { a[0].style[a[1]] = "calc(" + a[2] + "% + " + (tickH * unit) + "px)"; });
+      avoiders.forEach(function (a) { a[0].style[a[1]] = "calc(" + a[2] + "% + " + (tickH[a[1]] * unit) + "px)"; });
     }
     fit();
 
@@ -500,22 +511,35 @@
           frames.timed = requestAnimationFrame(loop);
         } else timers.push(setInterval(tickTimed, 200));
       }
-      var tk = tx.ticker;
-      if (tk && tk.enabled && tk.text && tk.text.trim()) {
-        var bar = el("div", "so-ticker so-ticker-" + tk.position);
-        bar.style.background = tk.bg; bar.style.color = tk.color;
-        bar.style.fontSize = (TICKER_SIZE[tk.size] || TICKER_SIZE.m) + "em";
-        var msgs = tk.text.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
-        var inner = el("div", "so-ticker-inner", msgs.join("     •     "));
-        bar.appendChild(inner);
-        root.appendChild(bar);
-        var x = 0, last = 0, startX = null;
+      if (tickList.length) {
+        // Each ticker shows during its time on the timeline; tickers at the same edge at the same time sit one above the other.
+        var tCycle = cycle, tClock = opts.time || function () { return Date.now() / 1000; };
+        var bars = tickList.map(function (tk) {
+          var bar = el("div", "so-ticker so-ticker-" + tk.position);
+          bar.style.background = tk.bg; bar.style.color = tk.color;
+          bar.style.fontSize = (TICKER_SIZE[tk.size] || TICKER_SIZE.m) + "em";
+          var msgs = tk.text.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
+          var inner = el("div", "so-ticker-inner", msgs.join("     •     "));
+          bar.appendChild(inner);
+          root.appendChild(bar);
+          return { tk: tk, bar: bar, inner: inner, x: null, on: null, span: spanOf(tk, tCycle) };
+        });
+        var last = 0;
         var step = function (ts) {
-          var w = bar.clientWidth, tw = inner.scrollWidth;
-          if (startX === null || x < -tw) x = w;
-          if (last) x -= (SPEED[tk.speed] || SPEED.normal) / 100 * root.clientWidth * Math.min(0.1, (ts - last) / 1000);
-          startX = 0; last = ts;
-          inner.style.transform = "translateX(" + x + "px)";
+          var now = tClock(), unit = root.clientWidth / 100, stack = { top: 0, bottom: 0 };
+          bars.forEach(function (t) {
+            var on = inSpan(t.span, tCycle, now);
+            if (on !== t.on) { t.on = on; t.bar.style.display = on ? "" : "none"; t.x = null; }
+            if (!on) return;
+            var edge = t.tk.position, off = stack[edge];
+            t.bar.style[edge] = off ? off * unit + "px" : "";
+            stack[edge] = off + 1.9 * (TICKER_SIZE[t.tk.size] || TICKER_SIZE.m);
+            var w = t.bar.clientWidth, tw = t.inner.scrollWidth;
+            if (t.x === null || t.x < -tw) t.x = w;
+            else if (last) t.x -= (SPEED[t.tk.speed] || SPEED.normal) / 100 * root.clientWidth * Math.min(0.1, (ts - last) / 1000);
+            t.inner.style.transform = "translateX(" + t.x + "px)";
+          });
+          last = ts;
           frames.ticker = requestAnimationFrame(step);
         };
         frames.ticker = requestAnimationFrame(step);
@@ -526,8 +550,41 @@
     // On a video wall (layers.view) and for the scene effects, effects are drawn from the clock so every
     // screen of the wall draws its own part of the same picture. opts.now: shared clock in ms (the player
     // passes the portal's clock).
-    var ef = layers.effects;
-    if (ef && ef.enabled) cleanups.push(layers.view || SCENES[ef.type] ? scene(root, ef, layers.view, opts.now || Date.now) : effects(root, ef));
+    // Several effects: one with no time set runs all the time; a timed one starts when its time comes and fades out after.
+    var efList = effectList(layers.effects);
+    var startFx = function (box, e) { return layers.view || SCENES[e.type] ? scene(box, e, layers.view, opts.now || Date.now) : effects(box, e); };
+    var eCycle = (layers.text && layers.text.cycle) || 0, eClock = opts.time || function () { return Date.now() / 1000; };
+    var timedFx = [];
+    efList.forEach(function (e) {
+      var span = spanOf(e, eCycle);
+      if (!span) { cleanups.push(startFx(root, e)); return; }
+      var box = el("div", "so-fxbox");
+      root.appendChild(box);
+      timedFx.push({ e: e, span: span, box: box, on: false, stop: null, kill: 0, old: null });
+    });
+    if (timedFx.length) {
+      var finish = function (t) { if (t.kill) { clearTimeout(t.kill); t.kill = 0; } if (t.old) { t.old(); t.old = null; } t.box.innerHTML = ""; };
+      var fxTick = function () {
+        var now = eClock();
+        timedFx.forEach(function (t) {
+          var on = inSpan(t.span, eCycle, now);
+          if (on === t.on) return;
+          t.on = on;
+          if (on) {
+            finish(t);
+            t.stop = startFx(t.box, t.e);
+            requestAnimationFrame(function () { if (t.on) t.box.classList.add("on"); });
+          } else {
+            t.box.classList.remove("on");
+            t.old = t.stop; t.stop = null;
+            t.kill = setTimeout(function () { t.kill = 0; finish(t); }, 800);
+          }
+        });
+      };
+      fxTick();
+      timers.push(setInterval(fxTick, 200));
+      cleanups.push(function () { timedFx.forEach(function (t) { finish(t); if (t.stop) t.stop(); t.stop = null; }); });
+    }
 
     fit();
     var onResize = function () { fit(); };

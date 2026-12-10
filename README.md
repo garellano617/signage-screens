@@ -72,7 +72,7 @@ Every page has a **? Help** button (bottom right; a full-height panel on phones)
 
 1. **Video:** the screen's playlist and schedule. It can fill the screen or a smaller area (left 70%, top 85%, …) to leave room for the other layers.
 2. **Specials:** offers with title, price, description and an optional photo, taking turns every few seconds. Each one can be limited to certain days and times. Shown as a side panel or a card.
-3. **Text & pictures:** text in any of 5 fonts (system fonts, so they work offline) and pictures (logos, food photos, price boards) placed anywhere, each shown all the time or only part of each cycle. Plus a scrolling ticker at the top or bottom; text snapped to a top or bottom spot moves out of its way.
+3. **Text & pictures:** text in any of 5 fonts (system fonts, so they work offline) and pictures (logos, food photos, price boards) placed anywhere, each shown all the time or only part of each cycle. Plus scrolling tickers at the top or bottom; text snapped to a top or bottom spot moves out of their way. A design can have up to 8 tickers and up to 6 effects, each with its own bar on the timeline (from..until; none set = the whole time): they take turns or show together, and tickers at the same edge at the same time sit one above the other. Stored as `text.tickers` and `effects.items`; the first of each is also kept in `text.ticker` / `effects` (older TV apps show only that one, the whole time, and pages that only know one change it there).
 4. **Effects:** an animated overlay: snow, confetti, sparkles, bubbles, hearts, falling leaves or twinkling stars.
 
 Specials photos and pictures on the text layer are downloaded to the TV with the rest of the media, so layers work offline.

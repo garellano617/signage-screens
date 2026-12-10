@@ -1182,6 +1182,8 @@ const SPECIAL_POSITIONS = [["right", "Right panel"], ["left", "Left panel"], ["b
   ["top-right", "Card, top right"], ["center", "Big card, center"]];
 const SIZE_LABELS = [["s", "Small"], ["m", "Medium"], ["l", "Large"], ["xl", "Extra large"]];
 const SCENE_LABELS = [["santa", "🎅 Santa & reindeer"], ["fireworks", "🎆 Fireworks"], ["shooting", "🌠 Shooting stars"], ["balloons", "🎈 Balloons"], ["plane", "✈ Plane & banner"], ["lights", "🎄 Christmas lights"], ["rain", "💧 Rain on the window"], ["wiper", "🚗 Rain & wiper"]];
+/** An effect's name, e.g. "❄ Snow". */
+const effectName = type => (EFFECT_LABELS.concat(SCENE_LABELS).find(x => x[0] === type) || ["", type || "Effect"])[1];
 const ENTER_LABELS = [["none", "None (just appears)"], ["fade", "Fade in"], ["small", "Small → big (zoom in)"], ["big", "Big → small (zoom down)"],
   ["left", "Slide in from the left"], ["right", "Slide in from the right"], ["top", "Drop down from the top"], ["bottom", "Rise up from the bottom"], ["spin", "Spin in"], ["pop", "Pop in (bounce)"], ["flip", "Flip in"]];
 const EXIT_LABELS = [["none", "None (just disappears)"], ["fade", "Fade out"], ["small", "Big → small (shrink away)"], ["big", "Small → big (grow away)"],
@@ -1256,6 +1258,30 @@ async function renderLayers(main, id, kind) {
     return;
   }
   const L = JSON.parse(JSON.stringify(s.layers));
+  // Several tickers (L.text.tickers) and effects (L.effects.items), each with its time on the timeline. The first of each
+  // is also kept the old way (L.text.ticker / L.effects), where older TV apps and other pages look.
+  const TICKER_KEYS = ["text", "position", "speed", "size", "color", "bg", "from", "to"];
+  const EFFECT_KEYS = ["type", "intensity", "color", "every", "snow", "shape", "pattern", "rain", "wipe", "banner", "mediaId", "image", "bannerBg", "bannerColor", "from", "to"];
+  const keep = (o, keys) => Object.fromEntries(keys.filter(k => o && o[k] !== undefined).map(k => [k, o[k]]));
+  function lists() {
+    const tx = L.text, fx = L.effects;
+    if (!Array.isArray(tx.tickers) || !tx.tickers.length) tx.tickers = [keep(tx.ticker, TICKER_KEYS)];
+    if (!Array.isArray(fx.items) || !fx.items.length) fx.items = [keep(fx, EFFECT_KEYS)];
+    Object.assign(tx.ticker, keep(tx.tickers[0], TICKER_KEYS));
+    Object.assign(fx, keep(fx.items[0], EFFECT_KEYS));
+  }
+  lists();
+  /** When a ticker or effect shows: from..until seconds on the timeline (the whole timeline when not set). */
+  const spanFields = x => {
+    const len = T();
+    return h("div", {},
+      h("div", { class: "row" },
+        field("Show from (s)", h("input", { type: "number", min: 0, max: len, step: 0.5, value: x.from || 0,
+          oninput: e => { if (!L.text.cycle) L.text.cycle = len; x.from = clampN(Number(e.target.value) || 0, 0, len); if (x.to && x.to <= x.from) x.to = 0; change(); } })),
+        field("Until (s)", h("input", { type: "number", min: 0, max: len, step: 0.5, value: x.to || len,
+          oninput: e => { if (!L.text.cycle) L.text.cycle = len; const v = clampN(Number(e.target.value) || len, 0, len); x.to = v >= len ? 0 : v; change(); } }))),
+      h("p", { class: "small muted", style: "margin:0 0 .4rem" }, "From 0 until the end = the whole time. You can also drag its bar on the timeline."));
+  };
   const images = media.filter(m => m.kind === "image");
   let items = [];
   if (s.playlistId) { try { items = (await api("GET", "/playlists/" + s.playlistId)).items || []; } catch (_) {} }
@@ -1264,6 +1290,7 @@ async function renderLayers(main, id, kind) {
   const portrait = !isCh && (s.orientation === 90 || s.orientation === 270);
   const T = () => L.text.cycle || clampN(loop || 30, 10, 600);
   const blank = !L.specials.enabled && !L.text.enabled && !L.effects.enabled;
+  let efIdx = 0;
   let dirty = false, overlay = null, rt = 0, sel = null, tab = blank ? "templates" : "text", playhead = 0, playing = false, raf = 0, lastTs = 0, shownItem = null;
   let blockNodes = [];
   const isSel = (type, i) => !!sel && sel.type === type && (i === undefined || sel.i === i);
@@ -1451,6 +1478,7 @@ async function renderLayers(main, id, kind) {
   function renderOverlay() {
     if (editing) return;
     if (overlay) overlay.destroy();
+    lists();
     blockNodes = [];
     overlay = SignageOverlay.render(pvOverlay, L, { time: () => playhead, onBlock: hookBlock, widgetData: widgetDataFor });
     paintHoliday();
@@ -1490,7 +1518,7 @@ async function renderLayers(main, id, kind) {
       });
     });
   }
-  const change = () => { fitScenes(); dirty = true; saveBtn.textContent = "Save changes"; refresh(); drawTimeline(); recordSoon(); };
+  const change = () => { lists(); fitScenes(); dirty = true; saveBtn.textContent = "Save changes"; refresh(); drawTimeline(); recordSoon(); };
   // ---------- undo / redo, copy / paste, copy / paste the style, duplicate ----------
   // History: a snapshot of the design after each change (typing is grouped: one step per pause). Guides aren't in it.
   const HIST_KEYS = ["video", "background", "specials", "text", "effects", "holidays"];
@@ -3036,15 +3064,26 @@ async function renderLayers(main, id, kind) {
       kids.push(h("div", { class: "ed-presets" }, h("div", { class: "small muted", style: "margin-bottom:.4rem" }, "Add text"),
         TEXT_PRESETS.map(([label, text, st]) => h("button", { type: "button", onclick: () => addBlock(Object.assign({ text }, st)) },
           h("span", { style: "font-weight:" + (st.bold ? 700 : 400) + ";font-size:" + Math.min(1.3, 0.75 + st.fs / 12) + "rem" }, label)))));
-      const tk = L.text.ticker;
-      kids.push(h("div", { class: "layer-head", style: "margin-top:1rem" }, h("strong", {}, "Scrolling ticker"),
-        sw(tk.enabled, v => { tk.enabled = v; if (v) L.text.enabled = true; change(); drawToolbar(); })),
+      lists();
+      const tx = L.text, many = tx.tickers.length > 1;
+      kids.push(h("div", { class: "layer-head", style: "margin-top:1rem" }, h("strong", {}, many ? "Scrolling tickers" : "Scrolling ticker"),
+        sw(tx.ticker.enabled, v => { tx.ticker.enabled = v; if (v) L.text.enabled = true; change(); drawToolbar(); })));
+      tx.tickers.forEach((tk, k) => kids.push(h("div", { class: "sub-item" + (isSel("ticker", k) ? " ed-cur" : "") },
+        many ? h("div", { class: "layer-head" }, h("strong", { class: "small" }, "Ticker " + (k + 1)),
+          h("button", { type: "button", class: "small danger", onclick: () => { tx.tickers.splice(k, 1); if (isSel("ticker")) sel = null; change(); drawSide(); drawToolbar(); } }, "Remove")) : null,
         field("Messages (one per line)", h("textarea", { rows: 3, maxlength: 1000, placeholder: "Free Wi-Fi\nAsk about catering!", oninput: e => { tk.text = e.target.value; change(); } }, tk.text)),
         h("div", { class: "row" },
           field("Where", h("select", { onchange: e => { tk.position = e.target.value; change(); } }, opts([["bottom", "Bottom"], ["top", "Top"]], tk.position))),
           field("Speed", h("select", { onchange: e => { tk.speed = e.target.value; change(); } }, opts([["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]], tk.speed))),
           field("Size", h("select", { onchange: e => { tk.size = e.target.value; change(); } }, opts(SIZE_LABELS, tk.size)))),
-        h("div", { class: "colors" }, colorIn(tk.color, v => { tk.color = v; change(); }, "Text"), colorIn(tk.bg, v => { tk.bg = v; change(); }, "Bar")));
+        h("div", { class: "colors" }, colorIn(tk.color, v => { tk.color = v; change(); }, "Text"), colorIn(tk.bg, v => { tk.bg = v; change(); }, "Bar")),
+        spanFields(tk))));
+      if (tx.tickers.length < 8) kids.push(h("button", { type: "button", class: "small", onclick: () => {
+        const last = tx.tickers[tx.tickers.length - 1];
+        tx.tickers.push(Object.assign({}, last, { text: "", from: 0, to: 0 }));
+        tx.ticker.enabled = true; L.text.enabled = true; sel = { type: "ticker", i: tx.tickers.length - 1 }; change(); drawSide(); drawToolbar();
+      } }, "+ Add another ticker"));
+      kids.push(h("p", { class: "small muted" }, "Tickers can take turns or show together: set each one's time here or drag its bar on the timeline. Two at the same edge at the same time sit one above the other."));
     } else if (tab === "templates") {
       kids.push(...templatesPanel().filter(Boolean));
     } else if (tab === "ai") {
@@ -3052,11 +3091,29 @@ async function renderLayers(main, id, kind) {
     } else if (tab === "specials") {
       kids.push(specialsPanel());
     } else if (tab === "effects") {
-      const ef = L.effects;
+      lists();
+      const fxAll = L.effects;
+      if (isSel("effects") && sel.i !== undefined) efIdx = sel.i;
+      if (efIdx >= fxAll.items.length) efIdx = 0;
+      const ef = Object.assign(fxAll.items[efIdx], { enabled: fxAll.enabled });
+      const pickFx = k => { efIdx = k; sel = { type: "effects", i: k }; drawSide(); drawTimeline(); };
+      // Several effects: each one has its own time on the timeline (or runs the whole time).
+      if (fxAll.enabled) kids.push(h("div", { class: "ed-fxlist" },
+        fxAll.items.map((x, k) => h("button", { type: "button", class: k === efIdx ? "on" : "", onclick: () => pickFx(k) },
+          h("span", {}, (k + 1) + ". "), h("span", {}, effectName(x.type)), x.from || x.to ? h("span", {}, " · " + fmtT(x.from || 0) + "–" + fmtT(x.to || T())) : null)),
+        fxAll.items.length < 6 ? h("button", { type: "button", class: "small", onclick: () => {
+          const used = new Set(fxAll.items.map(x => x.type)), next = (EFFECT_LABELS.find(([v]) => !used.has(v)) || EFFECT_LABELS[0])[0];
+          fxAll.items.push(Object.assign({}, fxAll.items[efIdx], { type: next, from: 0, to: 0, banner: "", mediaId: null, image: null }));
+          change(); pickFx(fxAll.items.length - 1);
+        } }, "+ Add another effect") : null));
+      if (fxAll.enabled && fxAll.items.length > 1) kids.push(h("div", { class: "layer-head" }, h("strong", { class: "small" }, "Effect " + (efIdx + 1)),
+        h("button", { type: "button", class: "small danger", onclick: () => { fxAll.items.splice(efIdx, 1); efIdx = 0; if (isSel("effects")) sel = null; change(); drawSide(); drawToolbar(); } }, "Remove")));
+      const setOn = v => { fxAll.enabled = v; ef.enabled = v; };
       kids.push(h("div", { class: "ed-fx" },
-        h("button", { type: "button", class: ef.enabled ? "" : "on", onclick: () => { ef.enabled = false; change(); drawSide(); drawToolbar(); } }, "None"),
+        h("button", { type: "button", class: ef.enabled ? "" : "on", title: "Turn all effects off", onclick: () => { setOn(false); change(); drawSide(); drawToolbar(); } }, "None"),
         EFFECT_LABELS.concat(SCENE_LABELS).map(([v, l]) => h("button", { type: "button", class: ef.enabled && ef.type === v ? "on" : "",
-          onclick: () => { ef.enabled = true; ef.type = v; change(); drawSide(); drawToolbar(); } }, l))),
+          onclick: () => { setOn(true); ef.type = v; change(); drawSide(); drawToolbar(); } }, l))),
+        ef.enabled ? spanFields(ef) : null,
         ef.enabled && ef.type === "santa" ? h("div", { class: "row" },
           field("Santa flies by", h("select", { onchange: e => { ef.every = Number(e.target.value); change(); } }, opts(EVERY_OPTIONS, ef.every))),
           h("label", { class: "check-row", style: "align-self:flex-end" }, h("input", { type: "checkbox", checked: ef.snow, onchange: e => { ef.snow = e.target.checked; change(); } }), "Falling snow too")) : null,
@@ -3389,6 +3446,50 @@ async function renderLayers(main, id, kind) {
       lane);
   }
   const markBars = () => tlBody.querySelectorAll(".tl-clip[data-i]").forEach(x => x.classList.toggle("sel", isSelB(Number(x.dataset.i))));
+  /** A ticker's or an effect's bar on the timeline. */
+  function spanBar(type, k, len) {
+    const x = type === "ticker" ? L.text.tickers[k] : L.effects.items[k];
+    const on = type === "ticker" ? L.text.ticker.enabled && L.text.enabled : L.effects.enabled;
+    const label = type === "ticker" ? ((x.text || "").split("\n").join("  •  ") || "Ticker") : effectName(x.type);
+    const from = x.from || 0, to = x.to || len;
+    const bar = tlClip((type === "ticker" ? "tl-ticker" : "tl-effects") + (on ? "" : " off") + (isSel(type, k) ? " sel" : ""), from, to, label, len,
+      { onpointerdown: e => spanDrag(e, type, k, "move") });
+    bar.title = label + " · " + fmtT(from) + " – " + fmtT(to);
+    bar.append(h("span", { class: "tl-h l", onpointerdown: e => spanDrag(e, type, k, "l") }), h("span", { class: "tl-h r", onpointerdown: e => spanDrag(e, type, k, "r") }));
+    return bar;
+  }
+  function spanDrag(e, type, k, mode) {
+    e.preventDefault(); e.stopPropagation(); unfocus();
+    const x = type === "ticker" ? L.text.tickers[k] : L.effects.items[k];
+    if (!x) return;
+    const bar = e.currentTarget.closest(".tl-clip"), lane = bar.parentNode;
+    const len = T(), w = lane.getBoundingClientRect().width, sx = e.clientX;
+    const f0 = x.from || 0, t0 = x.to || len;
+    let moved = false;
+    const mv = ev => {
+      const d = (ev.clientX - sx) / w * len;
+      if (!moved && Math.abs(ev.clientX - sx) < 3) return;
+      moved = true;
+      let f = f0, t = t0;
+      if (mode === "move") { f = snapH(clampN(f0 + d, 0, len - (t0 - f0))); t = f + (t0 - f0); }
+      else if (mode === "l") f = snapH(clampN(f0 + d, 0, t0 - 0.5));
+      else t = snapH(clampN(t0 + d, f0 + 0.5, len));
+      x.from = f; x.to = t;
+      bar.style.left = (f / len * 100) + "%"; bar.style.width = ((t - f) / len * 100) + "%";
+      bar.title = fmtT(f) + " – " + fmtT(t);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
+      if (type === "effects") efIdx = k;
+      if (!moved) { select({ type, i: k }); return; }
+      if (!L.text.cycle) L.text.cycle = len;
+      if (x.from <= 0 && x.to >= len) { x.from = 0; x.to = 0; }
+      else if (x.to >= len) x.to = 0;
+      sel = { type, i: k };
+      change(); drawSide(); drawToolbar();
+    };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+  }
   function barDrag(e, b, i, mode) {
     e.preventDefault(); e.stopPropagation(); unfocus();
     if (sceneLockedB(b)) { seekFrom(e, e.currentTarget.closest(".tl-lane")); toast("This scene is locked. Tap it on the timeline's Scenes row to unlock it."); return; }
@@ -3556,14 +3657,16 @@ async function renderLayers(main, id, kind) {
       r.dataset.track = nextTrack(); r.dataset.section = "widgets"; r.classList.add("tl-newrow");
       rows.push(r);
     }
-    const tk = L.text.ticker;
-    rows.push(row("Ticker", "ticker", tk.enabled, v => { tk.enabled = v; if (v) L.text.enabled = true; },
-      tk.enabled || tk.text ? [tlClip("tl-ticker" + (tk.enabled && L.text.enabled ? "" : " off") + (isSel("ticker") ? " sel" : ""), 0, len, (tk.text || "").split("\n").join("  •  ") || "Ticker", len,
-        { onpointerdown: e => { e.stopPropagation(); select({ type: "ticker" }); } })] : []));
-    const ef = L.effects;
-    rows.push(row("Effects", "effects", ef.enabled, v => { ef.enabled = v; },
-      [tlClip("tl-effects" + (ef.enabled ? "" : " off") + (isSel("effects") ? " sel" : ""), 0, len, (EFFECT_LABELS.find(x => x[0] === ef.type) || ["", ""])[1], len,
-        { onpointerdown: e => { e.stopPropagation(); select({ type: "effects" }); } })]));
+    // Tickers and effects: one bar each (several get a row each). Drag a bar to move it, its ends to make it longer or shorter.
+    lists();
+    const tk = L.text.ticker, tks = L.text.tickers, ef = L.effects, fxs = ef.items;
+    const subRow = (name, type, k, bar) => { const r = row(name, null, false, null, [bar]); r.classList.add("tl-sub"); r.querySelector(".tl-name").addEventListener("click", () => { if (type === "effects") efIdx = k; select({ type, i: k }); }); return r; };
+    const showTk = tk.enabled || tks.some(x => x.text);
+    rows.push(row(tks.length > 1 ? "Tickers" : "Ticker", "ticker", tk.enabled, v => { tk.enabled = v; if (v) L.text.enabled = true; },
+      tks.length === 1 && showTk ? [spanBar("ticker", 0, len)] : [], tks.length > 1));
+    if (tks.length > 1) tks.forEach((x, k) => rows.push(subRow("Ticker " + (k + 1), "ticker", k, spanBar("ticker", k, len))));
+    rows.push(row("Effects", "effects", ef.enabled, v => { ef.enabled = v; }, fxs.length === 1 ? [spanBar("effects", 0, len)] : [], fxs.length > 1));
+    if (fxs.length > 1) fxs.forEach((x, k) => rows.push(subRow(effectName(x.type), "effects", k, spanBar("effects", k, len))));
     tlBody.replaceChildren(...rows, h("div", { class: "tl-playhead" }));
     rows[0].querySelector(".tl-lane").addEventListener("pointerdown", e => seekFrom(e, e.currentTarget));
     if (playhead >= len) playhead = 0;
@@ -3574,6 +3677,7 @@ async function renderLayers(main, id, kind) {
   /** Saves the design. leaving = we're going to another page: no reload, the caller shows the message. Throws on failure. */
   async function saveDesign(leaving) {
     finishTyping();
+    lists();
     saveBtn.disabled = true;
     try {
       const saved = await api("PUT", path + "/layers", isSlide ? { layers: L, bg: slideBg } : L);

@@ -130,6 +130,8 @@ function mergeWords(current, ai) {
   let k = 0;
   out.text.blocks = out.text.blocks.map(b => (b.kind === "text" && k < aiTexts.length ? { ...b, text: aiTexts[k++] } : b));
   out.text.ticker.text = ai.text.ticker.text;
+  // (The AI rewrites the first ticker; the others keep their words.)
+  if (Array.isArray(out.text.tickers) && out.text.tickers[0]) out.text.tickers[0].text = ai.text.ticker.text;
   return out;
 }
 

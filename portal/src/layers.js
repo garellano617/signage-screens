@@ -59,6 +59,9 @@ const SHAPE_NAMES = ["square", "rect", "rounded", "circle", "oval", "triangle", 
 const Holidays = require("../public/holidays");
 const HOLIDAY_KEYS = Holidays.list().map(h => h.key);
 const MAX_HOLIDAYS = 40;
+// Several tickers and several effects can be on one design, each shown from..to seconds into the timeline.
+const MAX_TICKERS = 8, MAX_EFFECTS = 6;
+const without = (o, keys) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !keys.includes(k)));
 
 /** Holiday backgrounds: cleaned list (see public/holidays.js). */
 function sanitizeHolidays(list, checkImage) {
@@ -149,6 +152,28 @@ function sanitizeLayers(input, checkImage) {
   // With scenes, the timeline is exactly as long as all of them together.
   const cycle = scenes.length ? Math.min(3600, Math.max(5, scenes.reduce((a, x) => a + x.len, 0))) : num(tx.cycle, 0, 3600, 0);
   const sceneIds = new Set(scenes.map(x => x.id));
+  // A ticker's or effect's time on the timeline (from..to seconds; 0..0 = the whole timeline).
+  const span = x => {
+    const from = cycle ? numf(x.from, 0, cycle, 0) : 0, to = cycle ? numf(x.to, 0, cycle, 0) : 0;
+    return to && to <= from ? { from: 0, to: 0 } : { from, to: to >= cycle ? 0 : to };
+  };
+  // The first one is also stored the old way (text.ticker / effects): pages that only know one ticker or effect
+  // change it there, so those settings win for the first one.
+  const first = (list, top) => [{ ...(list[0] && typeof list[0] === "object" ? list[0] : {}), ...without(top, ["enabled", "items", "image"]) }, ...list.slice(1)];
+  const tickers = (Array.isArray(tx.tickers) && tx.tickers.length ? first(tx.tickers, tk) : [tk]).slice(0, MAX_TICKERS).map(raw => {
+    const t = raw && typeof raw === "object" ? raw : {};
+    return {
+      text: clip(t.text, 1000),
+      position: pick(t.position, ["top", "bottom"], "bottom"),
+      speed: pick(t.speed, ["slow", "normal", "fast"], "normal"),
+      size: pick(t.size, SIZES, "m"),
+      color: color(t.color, "#ffffff"),
+      bg: color(t.bg, "#111827"),
+      ...span(t)
+    };
+  });
+  const fxItems = (Array.isArray(ef.items) && ef.items.length ? first(ef.items, ef) : [ef]).slice(0, MAX_EFFECTS)
+    .map(raw => sanitizeEffect(raw && typeof raw === "object" ? raw : {}, d, checkImage, span));
   const blocks = (Array.isArray(tx.blocks) ? tx.blocks : []).slice(0, MAX_BLOCKS).map((raw, index) => {
     const b = raw && typeof raw === "object" ? raw : {};
     const kind = b.kind === "image" ? "image" : b.kind === "shape" ? "shape" : b.kind === "widget" ? "widget" : b.kind === "video" ? "video" : "text";
@@ -254,18 +279,19 @@ function sanitizeLayers(input, checkImage) {
       cycle,
       blocks,
       scenes,
-      ticker: {
-        enabled: !!tk.enabled,
-        text: clip(tk.text, 1000),
-        position: pick(tk.position, ["top", "bottom"], "bottom"),
-        speed: pick(tk.speed, ["slow", "normal", "fast"], "normal"),
-        size: pick(tk.size, SIZES, "m"),
-        color: color(tk.color, "#ffffff"),
-        bg: color(tk.bg, "#111827")
-      }
+      // The ticker layer: on/off, and the first ticker (older TV apps show only this one, all the time).
+      ticker: { enabled: !!tk.enabled, ...tickers[0] },
+      // Every ticker, each with its own messages, look and time on the timeline (from..to; 0 = the whole timeline).
+      tickers
     },
-    effects: {
-      enabled: !!ef.enabled,
+    // The effects layer: on/off and the first effect (older TV apps show only this one), plus every effect with its time.
+    effects: { enabled: !!ef.enabled, ...fxItems[0], items: fxItems }
+  };
+}
+
+/** One effect (snow, Santa, plane…) with its settings and its time on the timeline. */
+function sanitizeEffect(ef, d, checkImage, span) {
+  return {
       type: pick(ef.type, EFFECTS, d.effects.type),
       intensity: pick(ef.intensity, ["light", "medium", "heavy"], "medium"),
       color: color(ef.color, "#ffffff"),
@@ -284,8 +310,8 @@ function sanitizeLayers(input, checkImage) {
       banner: clip(ef.banner, 60),
       mediaId: ef.mediaId && Number.isInteger(Number(ef.mediaId)) && checkImage(Number(ef.mediaId)) ? Number(ef.mediaId) : null,
       bannerBg: color(ef.bannerBg, "#ffffff"),
-      bannerColor: color(ef.bannerColor, "#b91c1c")
-    }
+      bannerColor: color(ef.bannerColor, "#b91c1c"),
+      ...span(ef)
   };
 }
 
@@ -293,7 +319,7 @@ function sanitizeLayers(input, checkImage) {
 function parseLayers(json) {
   let raw = null;
   try { raw = JSON.parse(json || "null"); } catch (_) {}
-  return raw ? sanitizeLayers(raw, () => true) : defaultLayers();
+  return sanitizeLayers(raw || defaultLayers(), () => true);
 }
 
 /** Adds each special's and image block's image (src, sha256, size) so the portal can preview it and the player can cache it. */
@@ -312,7 +338,7 @@ function withImages(layers, getMedia, getWidget, getVideo) {
   const out = JSON.parse(JSON.stringify(layers));
   const attach = x => attachImage(x, getMedia);
   // The logo on the plane's banner.
-  if (out.effects) out.effects = attach(out.effects);
+  if (out.effects) { out.effects = attach(out.effects); if (Array.isArray(out.effects.items)) out.effects.items = out.effects.items.map(attach); }
   out.specials.items = out.specials.items.map(attach);
   // An image block whose picture was deleted is dropped.
   out.text.blocks = out.text.blocks.map(b => (b.kind === "image" ? attach(b) : b)).filter(b => b.kind !== "image" || b.image);

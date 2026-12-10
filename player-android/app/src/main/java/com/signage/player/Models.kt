@@ -75,8 +75,9 @@ data class Config(
             layers?.optJSONObject("text")?.optJSONArray("blocks")?.forEachObject { b ->
                 b.optJSONObject("image")?.let { specialImages += imageItem(it) }
             }
-            // The logo on the plane's banner.
+            // The logo on the plane's banner (the first effect and any others on the timeline).
             layers?.optJSONObject("effects")?.optJSONObject("image")?.let { specialImages += imageItem(it) }
+            layers?.optJSONObject("effects")?.optJSONArray("items")?.forEachObject { e -> e.optJSONObject("image")?.let { specialImages += imageItem(it) } }
             val defaultPlaylist = o.optJSONObject("defaultPlaylist")?.let(::parsePlaylist)
             // Pictures in design slides (templates added to a playlist), cached like the rest.
             (listOfNotNull(defaultPlaylist) + slots.map { it.playlist }).flatMap { it.items }.forEach { item ->
@@ -115,6 +116,7 @@ data class Config(
             layers.optJSONObject("specials")?.optJSONArray("items")?.forEachObject { sp -> sp.optJSONObject("image")?.let { out += imageItem(it) } }
             layers.optJSONObject("text")?.optJSONArray("blocks")?.forEachObject { b -> b.optJSONObject("image")?.let { out += imageItem(it) } }
             layers.optJSONObject("effects")?.optJSONObject("image")?.let { out += imageItem(it) }
+            layers.optJSONObject("effects")?.optJSONArray("items")?.forEachObject { e -> e.optJSONObject("image")?.let { out += imageItem(it) } }
             return out
         }
 

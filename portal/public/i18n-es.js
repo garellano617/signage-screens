@@ -74,3 +74,13 @@ Object.assign(window.I18N_ES.exact, {
   "Template applied. Your changes stay on this design only: the global template doesn't change.": "Plantilla aplicada. Tus cambios quedan solo en este diseño: la plantilla global no cambia."
 });
 window.I18N_ES.patterns.push(["Saved as template “{0}”. It's in Global templates, for every client. {1} picture(s)/video(s) were added to Global media.", "Se guardó como plantilla “{0}”. Está en Plantillas globales, para todos los clientes. Se agregaron {1} imagen(es)/video(s) a Medios globales."]);
+Object.assign(window.I18N_ES.exact, {
+  "Tickers": "Cintas de texto",
+  "Scrolling tickers": "Cintas de texto",
+  "+ Add another ticker": "+ Agregar otra cinta",
+  "+ Add another effect": "+ Agregar otro efecto",
+  "Turn all effects off": "Apagar todos los efectos",
+  "Tickers can take turns or show together: set each one's time here or drag its bar on the timeline. Two at the same edge at the same time sit one above the other.": "Las cintas pueden turnarse o mostrarse juntas: pon el tiempo de cada una aquí o arrastra su barra en la línea de tiempo. Dos en el mismo borde al mismo tiempo se ponen una encima de la otra.",
+  "From 0 until the end = the whole time. You can also drag its bar on the timeline.": "Desde 0 hasta el final = todo el tiempo. También puedes arrastrar su barra en la línea de tiempo."
+});
+window.I18N_ES.patterns.push(["Ticker {0}", "Cinta {0}"], ["Effect {0}", "Efecto {0}"]);

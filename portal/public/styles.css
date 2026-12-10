@@ -697,3 +697,9 @@ html.ed-hide-nav .layout > .nav { display: none; }
 .tpl-where { display: grid; gap: .4rem; margin-top: .5rem; }
 .tpl-where .check-row { align-items: flex-start; }
 .tpl-removed .layer-head { padding: .2rem 0; border-top: 1px solid var(--border); }
+/* Several effects: pick which one to edit; several tickers: the one picked on the timeline is outlined. */
+.ed-fxlist { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem; }
+.ed-fxlist button { font-size: .85rem; }
+.ed-fxlist button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.sub-item.ed-cur { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tl-sub .tl-name { padding-left: 1.1rem; }

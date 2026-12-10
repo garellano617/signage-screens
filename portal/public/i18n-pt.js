@@ -57,3 +57,13 @@ Object.assign(window.I18N_PT.exact, {
   "Template applied. Your changes stay on this design only: the global template doesn't change.": "Modelo aplicado. Suas alterações ficam só neste design: o modelo global não muda."
 });
 window.I18N_PT.patterns.push(["Saved as template “{0}”. It's in Global templates, for every client. {1} picture(s)/video(s) were added to Global media.", "Salvo como modelo “{0}”. Está em Modelos globais, para todos os clientes. {1} imagem(ns)/vídeo(s) foram adicionados à Mídia global."]);
+Object.assign(window.I18N_PT.exact, {
+  "Tickers": "Letreiros",
+  "Scrolling tickers": "Letreiros rolantes",
+  "+ Add another ticker": "+ Adicionar outro letreiro",
+  "+ Add another effect": "+ Adicionar outro efeito",
+  "Turn all effects off": "Desligar todos os efeitos",
+  "Tickers can take turns or show together: set each one's time here or drag its bar on the timeline. Two at the same edge at the same time sit one above the other.": "Os letreiros podem se revezar ou aparecer juntos: defina o tempo de cada um aqui ou arraste a barra dele na linha do tempo. Dois na mesma borda ao mesmo tempo ficam um acima do outro.",
+  "From 0 until the end = the whole time. You can also drag its bar on the timeline.": "De 0 até o fim = o tempo todo. Você também pode arrastar a barra dele na linha do tempo."
+});
+window.I18N_PT.patterns.push(["Ticker {0}", "Letreiro {0}"], ["Effect {0}", "Efeito {0}"]);
