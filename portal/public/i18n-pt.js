@@ -81,3 +81,9 @@ Object.assign(window.I18N_PT.exact, {
   "Regular Fire TV Stick": "Fire TV Stick comum",
   "A streaming stick that plugs into the TV, with its remote": "Um stick que se conecta à TV, com seu controle remoto"
 });
+Object.assign(window.I18N_PT.exact, {
+  "Add another ticker at the playhead": "Adicionar outro letreiro na posição atual",
+  "Add another effect at the playhead": "Adicionar outro efeito na posição atual",
+  "A design can have up to 8 tickers.": "Um design pode ter até 8 letreiros.",
+  "A design can have up to 6 effects.": "Um design pode ter até 6 efeitos."
+});

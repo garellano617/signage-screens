@@ -3660,13 +3660,42 @@ async function renderLayers(main, id, kind) {
     // Tickers and effects: one bar each (several get a row each). Drag a bar to move it, its ends to make it longer or shorter.
     lists();
     const tk = L.text.ticker, tks = L.text.tickers, ef = L.effects, fxs = ef.items;
-    const subRow = (name, type, k, bar) => { const r = row(name, null, false, null, [bar]); r.classList.add("tl-sub"); r.querySelector(".tl-name").addEventListener("click", () => { if (type === "effects") efIdx = k; select({ type, i: k }); }); return r; };
-    const showTk = tk.enabled || tks.some(x => x.text);
-    rows.push(row(tks.length > 1 ? "Tickers" : "Ticker", "ticker", tk.enabled, v => { tk.enabled = v; if (v) L.text.enabled = true; },
-      tks.length === 1 && showTk ? [spanBar("ticker", 0, len)] : [], tks.length > 1));
-    if (tks.length > 1) tks.forEach((x, k) => rows.push(subRow("Ticker " + (k + 1), "ticker", k, spanBar("ticker", k, len))));
-    rows.push(row("Effects", "effects", ef.enabled, v => { ef.enabled = v; }, fxs.length === 1 ? [spanBar("effects", 0, len)] : [], fxs.length > 1));
-    if (fxs.length > 1) fxs.forEach((x, k) => rows.push(subRow(effectName(x.type), "effects", k, spanBar("effects", k, len))));
+    // Several share one row, one after another; only ones that overlap in time get another row below.
+    const lanesOf = list => {
+      const order = list.map((x, k) => [x.from || 0, x.to || len, k]).sort((a, c) => a[0] - c[0] || a[1] - c[1]), lanes = [];
+      order.forEach(([f, t, k]) => { const ln = lanes.find(l => l.end <= f + 0.001); if (ln) { ln.ks.push(k); ln.end = t; } else lanes.push({ end: t, ks: [k] }); });
+      return lanes.length ? lanes.map(l => l.ks) : [[]];
+    };
+    const addBtn = (title, fn) => h("button", { type: "button", class: "tl-add", title, onclick: e => { e.stopPropagation(); fn(); } }, "+");
+    const group = (label, type, on, toggle, list, add, addTitle, show) => {
+      lanesOf(list).forEach((ks, n) => {
+        const bars = show ? ks.map(k => spanBar(type, k, len)) : [];
+        const r = n ? row("", null, false, null, bars) : row(label, type, on, toggle, bars);
+        if (n) r.classList.add("tl-sub"); else r.querySelector(".tl-name").append(addBtn(addTitle, add));
+        rows.push(r);
+      });
+    };
+    // A new one starts at the playhead and lasts 10 seconds (it can be dragged and stretched like the others).
+    const newSpan = () => { const f = clampN(snapH(playhead), 0, Math.max(0, len - 1)), t = Math.min(len, f + 10); if (!L.text.cycle) L.text.cycle = len; return { from: f, to: t >= len ? 0 : t }; };
+    const addTicker = () => {
+      if (tks.length >= 8) return toast("A design can have up to 8 tickers.");
+      // The design's one ticker isn't used yet: that one becomes the new one.
+      if (tks.length === 1 && !tks[0].text.trim() && !tk.enabled) Object.assign(tks[0], newSpan());
+      else tks.push(Object.assign({}, tks[tks.length - 1], { text: "" }, newSpan()));
+      tk.enabled = true; L.text.enabled = true; change(); select({ type: "ticker", i: tks.length - 1 });
+      setTimeout(() => { const ta = [...panel.querySelectorAll("textarea")].pop(); if (ta) ta.focus(); }, 50);
+    };
+    const addEffect = () => {
+      if (fxs.length >= 6) return toast("A design can have up to 6 effects.");
+      const used = new Set(fxs.map(x => x.type)), type = (EFFECT_LABELS.find(([v]) => !used.has(v)) || EFFECT_LABELS[0])[0];
+      // Effects are off: the first one is set up again instead of adding another.
+      if (!ef.enabled) { fxs.splice(1); Object.assign(fxs[0], newSpan()); }
+      else fxs.push(Object.assign({}, fxs[fxs.length - 1], { type, banner: "", mediaId: null, image: null }, newSpan()));
+      ef.enabled = true; efIdx = fxs.length - 1; change(); select({ type: "effects", i: fxs.length - 1 });
+    };
+    group(tks.length > 1 ? "Tickers" : "Ticker", "ticker", tk.enabled, v => { tk.enabled = v; if (v) L.text.enabled = true; }, tks, addTicker, "Add another ticker at the playhead",
+      tk.enabled || tks.some(x => x.text));
+    group("Effects", "effects", ef.enabled, v => { ef.enabled = v; }, fxs, addEffect, "Add another effect at the playhead", true);
     tlBody.replaceChildren(...rows, h("div", { class: "tl-playhead" }));
     rows[0].querySelector(".tl-lane").addEventListener("pointerdown", e => seekFrom(e, e.currentTarget));
     if (playhead >= len) playhead = 0;
