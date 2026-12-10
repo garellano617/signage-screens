@@ -2705,7 +2705,7 @@ async function renderLayers(main, id, kind) {
   // Effect for pictures when none is selected: applied to every picture in the design and to the ones added next.
   const firstPic = L.text.blocks.find(x => x.kind === "image" && x.fx && x.fx !== "none");
   const picFx = { kind: "image", fx: firstPic ? firstPic.fx : "none", fxColor: firstPic ? firstPic.fxColor : "#facc15" };
-  let thumbs = [], undo = null, aiBusy = false, aiNote = "", aiPrompt = "", edCat = "all";
+  let thumbs = [], undo = null, aiBusy = false, aiNote = "", aiPrompt = "", edCat = "all", medScope = "";
   // Templates tab: this client's own templates, or global ones (starts on the client's if it has any).
   let tplScope = templates.some(tp => !tp.global) ? "mine" : "global";
   const LAYER_KEYS = ["video", "specials", "text", "effects"];
@@ -2867,13 +2867,17 @@ async function renderLayers(main, id, kind) {
     try {
       // On a picture category (Backgrounds, PNG files, Shapes), new pictures go into that category.
       const cat = PICTURE_CATS.some(([k]) => k === edCat) ? edCat : null;
-      const added = await uploadMediaFiles(ok, { category: cat, onProgress: p => { upProg.style.width = p + "%"; upLabel.textContent = "Uploading… " + p + "%"; } });
+      const toGlobal = medScope === "global" && globalAdmin();
+      const added = await uploadMediaFiles(ok, { category: cat, global: toGlobal, onProgress: p => { upProg.style.width = p + "%"; upLabel.textContent = "Uploading… " + p + "%"; } });
       uploading = false;
-      media.unshift(...added);
-      images.unshift(...added.filter(m => m.kind === "image"));
+      const fresh = added.filter(m => !media.some(x => x.id === m.id));
+      media.unshift(...fresh);
+      images.unshift(...fresh.filter(m => m.kind === "image"));
+      if (added.length && added.every(m => m.global)) medScope = "global";
       if (edCat !== "all" && !added.some(m => m.category === edCat)) edCat = "all";
-      if (added.length === 1) { placeMedia(added[0]); toast("Uploaded and placed on the screen. It's in the Media library too."); }
-      else toast("Uploaded " + added.length + " file(s). Click one to place it on the screen.");
+      const reused = added.some(m => m.reused) ? " (already in Global media, so it was used from there: no extra space)" : "";
+      if (added.length === 1) { placeMedia(added[0]); toast(reused ? "Placed on the screen" + reused + "." : toGlobal ? "Uploaded to global media and placed on the screen. Every client can use it now." : "Uploaded and placed on the screen. It's in the Media library too."); }
+      else toast("Uploaded " + added.length + " file(s)" + reused + ". Click one to place it on the screen.");
       drawSide();
     } catch (e) { uploading = false; drawSide(); fail(e); }
   }
@@ -2881,7 +2885,7 @@ async function renderLayers(main, id, kind) {
   side.addEventListener("dragleave", e => { if (!side.contains(e.relatedTarget)) side.classList.remove("drop-over"); });
   side.addEventListener("drop", e => {
     side.classList.remove("drop-over");
-    if (tab !== "media" || !e.dataTransfer.files.length) return;
+    if (tab !== "media" || !e.dataTransfer.files.length || (medScope === "global" && !globalAdmin())) return;
     e.preventDefault(); uploadHere([...e.dataTransfer.files]);
   });
   function looksFields(b, title, after) {
@@ -2922,8 +2926,22 @@ async function renderLayers(main, id, kind) {
     const kids = [];
     if (tab === "media") {
       const b = isSel("block") && L.text.blocks[sel.i].kind === "image" ? L.text.blocks[sel.i] : null;
-      kids.push(h("div", { class: "ed-upload" },
-        h("button", { type: "button", class: "primary small", disabled: uploading, onclick: () => upInput.click() }, "⬆ Upload from computer"),
+      // Two libraries, like Templates: this client's own pictures and videos, and global media shared with every client.
+      const allPics = images.concat(media.filter(m => m.kind === "video"));
+      const mineN = allPics.filter(m => !m.global).length, globalN = allPics.length - mineN;
+      if (!medScope) medScope = !mineN && globalN ? "global" : "mine";
+      const isG = medScope === "global";
+      const pickScope = v => { medScope = v; edCat = "all"; drawSide(); };
+      kids.push(h("div", { class: "scope-tabs ed-scope", role: "tablist", "aria-label": "Which media" },
+        h("button", { type: "button", role: "tab", class: isG ? "" : "on", "aria-selected": String(!isG), onclick: () => pickScope("mine") },
+          h("strong", {}, "📁 " + clientName()), h("span", { class: "small" }, "This client · " + mineN)),
+        h("button", { type: "button", role: "tab", class: isG ? "on" : "", "aria-selected": String(isG), onclick: () => pickScope("global") },
+          h("strong", {}, "🌐 Global"), h("span", { class: "small" }, "All clients · " + globalN))),
+        h("p", { class: "small muted" }, isG
+          ? "Pictures and videos every client can use. They're used straight from Global media, so nothing is copied and no extra space is taken."
+          : "Pictures and videos for this client only."));
+      if (!isG || globalAdmin()) kids.push(h("div", { class: "ed-upload" },
+        h("button", { type: "button", class: "primary small", disabled: uploading, onclick: () => upInput.click() }, isG ? "⬆ Upload to global media" : "⬆ Upload from computer"),
         h("div", { class: "small muted" }, uploading ? "" : "or drag pictures and videos here"),
         uploading ? h("div", { class: "ed-upload-prog" }, upLabel, h("div", { class: "progress" }, upProg)) : null, upInput));
       if (b) kids.push(h("div", { class: "sub-item" }, h("div", { class: "layer-head" }, h("strong", { class: "small" }, "Selected picture"),
@@ -2935,14 +2953,15 @@ async function renderLayers(main, id, kind) {
         "Add the next picture after this one (same spot, same row: a slideshow)"));
       kids.push(h("p", { class: "small muted" }, b && chainNext ? "Click a picture to show it after the selected one." : "Click a picture to place it on the screen (logos, food photos, price boards)."));
       // Library categories: pictures, backgrounds (fill the screen, behind everything), PNG files, shapes.
-      const vids = media.filter(m => m.kind === "video"), pics = images.concat(vids);
+      const pics = allPics.filter(m => !!m.global === isG);
       if (pics.length) kids.push(categoryChips(pics, edCat, k => { edCat = k; drawSide(); }, ["all", "video", "picture", "background", "png", "shape"]));
       const catImgs = edCat === "all" ? pics : pics.filter(m => m.category === edCat);
       if (edCat === "video") kids.push(h("p", { class: "small muted", style: "margin:0 0 .4rem" }, isWall ? "A video can go anywhere on the wall, even across the TVs: they all keep it in step." : "Tap a video to put it on the screen. It loops; size it with the dots."));
       if (edCat === "background") kids.push(h("p", { class: "small muted", style: "margin:0 0 .4rem" }, "A background fills the screen, behind all the other pictures and text."));
       kids.push(catImgs.length ? h("div", { class: "ed-imgs" }, catImgs.map(m => h("button", { type: "button", title: m.name + (m.global ? " · Global media" : ""), class: m.global ? "ed-global" : null, onclick: () => placeMedia(m) },
         m.kind === "video" ? h("span", { class: "ed-vthumb" }, h("video", { src: m.src + "#t=1", muted: true, preload: "metadata" }), h("span", {}, "🎬")) : h("img", { src: m.src, alt: m.name, loading: "lazy" }))))
-        : h("p", { class: "small" }, pics.length ? "Nothing in this category yet. Upload some with the button above." : "No pictures yet. Upload some with the button above."));
+        : h("p", { class: "small" }, pics.length ? "Nothing in this category yet." + (!isG || globalAdmin() ? " Upload some with the button above." : "")
+          : isG ? "No global media yet." + (globalAdmin() ? " Upload some with the button above." : "") : "No pictures yet. Upload some with the button above, or use one from 🌐 Global."));
       kids.push(h("p", { class: "small muted" }, "For pictures that take turns, add them one after another (keep a picture selected and tap the next one)."));
     } else if (tab === "widgets") {
       const b = isSel("block") && L.text.blocks[sel.i].kind === "widget" ? L.text.blocks[sel.i] : null;
@@ -3914,7 +3933,7 @@ async function renderMedia(main) {
     bar.replaceChildren(label, h("div", { class: "progress" }, prog));
     // Uploading from a picture tab (Backgrounds, Shapes…) puts the pictures in that category.
     uploadMediaFiles(files, { global: isGlobal, category: pictureTab ? tab : null, onProgress: p => { prog.style.width = p + "%"; label.textContent = "Uploading… " + p + "%"; } })
-      .then(d => { toast(isGlobal ? "Uploaded " + d.length + " file(s) to global media. Every client can use them now." : "Uploaded " + d.length + " file(s)."); route(); })
+      .then(d => { toast(isGlobal ? "Uploaded " + d.length + " file(s) to global media. Every client can use them now." : d.some(m => m.reused) ? "Uploaded " + d.length + " file(s). Some were already in Global media, so they're used from there (no extra space)." : "Uploaded " + d.length + " file(s)."); route(); })
       .catch(e => { bar.replaceChildren(); fail(e); });
   }
   const addWeb = async () => {

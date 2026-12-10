@@ -39,3 +39,16 @@ Object.assign(window.I18N_PT.exact, {
   "We couldn't email your login code. Try again in a minute. If it keeps happening, contact us.": "Não conseguimos enviar o seu código de acesso por e-mail. Tente novamente em um minuto. Se continuar acontecendo, fale conosco.",
   "We couldn't text your login code. Try again in a minute.": "Não conseguimos enviar o seu código de acesso por SMS. Tente novamente em um minuto."
 });
+Object.assign(window.I18N_PT.exact, {
+  "Pictures and videos every client can use. They're used straight from Global media, so nothing is copied and no extra space is taken.": "Imagens e vídeos que todos os clientes podem usar. São usados direto da Mídia global, então nada é copiado e não ocupa espaço extra.",
+  "Pictures and videos for this client only.": "Imagens e vídeos só para este cliente.",
+  "⬆ Upload to global media": "⬆ Enviar para a mídia global",
+  "Nothing in this category yet.": "Ainda não há nada nesta categoria.",
+  "No global media yet. Upload some with the button above.": "Ainda não há mídia global. Envie algumas com o botão acima.",
+  "No pictures yet. Upload some with the button above, or use one from 🌐 Global.": "Ainda não há imagens. Envie algumas com o botão acima ou use uma da 🌐 Global.",
+  "Placed on the screen (already in Global media, so it was used from there: no extra space).": "Colocado na tela (já estava na Mídia global, então foi usado de lá: sem espaço extra).",
+  "Uploaded to global media and placed on the screen. Every client can use it now.": "Enviado para a mídia global e colocado na tela. Todos os clientes já podem usá-lo."
+});
+window.I18N_PT.patterns.push(
+  ["Uploaded {0} file(s) (already in Global media, so it was used from there: no extra space). Click one to place it on the screen.", "{0} arquivo(s) enviado(s) (já estavam na Mídia global, então foram usados de lá: sem espaço extra). Clique em um para colocá-lo na tela."],
+  ["Uploaded {0} file(s). Some were already in Global media, so they're used from there (no extra space).", "{0} arquivo(s) enviado(s). Alguns já estavam na Mídia global, então são usados de lá (sem espaço extra)."]);

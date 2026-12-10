@@ -1043,6 +1043,9 @@ router.post("/media", (req, res, next) => {
   for (const f of files) {
     const sum = await hashFile(f.path);
     const kind = f.mimetype.startsWith("video/") ? "video" : "image";
+    // The same file is already in global media: use that one instead of keeping a second copy (saves space).
+    const same = !req.toGlobal && get("SELECT id FROM media WHERE is_global = 1 AND sha256 = ? AND kind = ? ORDER BY id LIMIT 1", sum, kind);
+    if (same) { fs.rm(f.path, { force: true }, () => {}); out.push({ ...mediaOut(loadMedia({ cid: null }, same.id)), reused: true }); continue; }
     const name = path.basename(f.originalname, path.extname(f.originalname)).slice(0, 200) || f.filename;
     // Uploaded from a category tab (Backgrounds, Shapes…): pictures go into that category.
     const r = run("INSERT INTO media (name, kind, file, mime, size, sha256, customer_id, created_at, category, is_global) VALUES (?,?,?,?,?,?,?,?,?,?)",

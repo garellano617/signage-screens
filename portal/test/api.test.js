@@ -1724,7 +1724,7 @@ test("global media: staff admins upload it, every client can use it, nobody else
   cookie = ""; scopeId = null;
   await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
   const png = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000" + "1f15c4890000000a49444154789c6300010000050001" + "0d0a2db40000000049454e44ae426082", "hex");
-  const file = name => { const fd = new FormData(); fd.append("files", new Blob([png], { type: "image/png" }), name); return fd; };
+  const file = (name, bytes = png) => { const fd = new FormData(); fd.append("files", new Blob([bytes], { type: "image/png" }), name); return fd; };
   const A = (await call("POST", "/api/customers", { name: "Glob Shop A" })).body, B = (await call("POST", "/api/customers", { name: "Glob Shop B" })).body;
   // A staff admin uploads to global media (no client needed) and to A's own media.
   const g = await call("POST", "/api/media?global=1", file("Holiday banner.png"));
@@ -1732,8 +1732,15 @@ test("global media: staff admins upload it, every client can use it, nobody else
   assert.equal(g.body[0].global, true);
   assert.equal(g.body[0].customerId, null);
   scopeId = A.id;
-  const own = (await call("POST", "/api/media", file("A only.png"))).body[0];
+  const own = (await call("POST", "/api/media", file("A only.png", Buffer.concat([png, Buffer.from([0])])))).body[0];
   assert.equal(own.global, false);
+  // A client uploads a file that's already in global media: the global one is used, no second copy is kept.
+  const before = (await call("GET", "/api/media")).body.length;
+  const again = await call("POST", "/api/media", file("Same banner.png"));
+  assert.equal(again.status, 201);
+  assert.equal(again.body[0].id, g.body[0].id);
+  assert.equal(again.body[0].reused, true);
+  assert.equal((await call("GET", "/api/media")).body.length, before, "no new media item");
   // Client B: sees global media, not A's.
   scopeId = B.id;
   let list = (await call("GET", "/api/media")).body;

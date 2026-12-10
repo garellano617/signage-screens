@@ -56,3 +56,16 @@ Object.assign(window.I18N_ES.exact, {
   "We couldn't email your login code. Try again in a minute. If it keeps happening, contact us.": "No pudimos enviarle el código de inicio de sesión por correo. Inténtelo de nuevo en un minuto. Si sigue pasando, contáctenos.",
   "We couldn't text your login code. Try again in a minute.": "No pudimos enviarle el código de inicio de sesión por mensaje de texto. Inténtelo de nuevo en un minuto."
 });
+Object.assign(window.I18N_ES.exact, {
+  "Pictures and videos every client can use. They're used straight from Global media, so nothing is copied and no extra space is taken.": "Imágenes y videos que todos los clientes pueden usar. Se usan directamente desde Medios globales, así que no se copia nada ni se ocupa espacio extra.",
+  "Pictures and videos for this client only.": "Imágenes y videos solo para este cliente.",
+  "⬆ Upload to global media": "⬆ Subir a medios globales",
+  "Nothing in this category yet.": "Todavía no hay nada en esta categoría.",
+  "No global media yet. Upload some with the button above.": "Todavía no hay medios globales. Sube algunos con el botón de arriba.",
+  "No pictures yet. Upload some with the button above, or use one from 🌐 Global.": "Todavía no hay imágenes. Sube algunas con el botón de arriba o usa una de 🌐 Global.",
+  "Placed on the screen (already in Global media, so it was used from there: no extra space).": "Se colocó en la pantalla (ya estaba en Medios globales, así que se usó desde ahí: sin espacio extra).",
+  "Uploaded to global media and placed on the screen. Every client can use it now.": "Se subió a medios globales y se colocó en la pantalla. Todos los clientes ya pueden usarlo."
+});
+window.I18N_ES.patterns.push(
+  ["Uploaded {0} file(s) (already in Global media, so it was used from there: no extra space). Click one to place it on the screen.", "Se subieron {0} archivo(s) (ya estaban en Medios globales, así que se usaron desde ahí: sin espacio extra). Haz clic en uno para colocarlo en la pantalla."],
+  ["Uploaded {0} file(s). Some were already in Global media, so they're used from there (no extra space).", "Se subieron {0} archivo(s). Algunos ya estaban en Medios globales, así que se usan desde ahí (sin espacio extra)."]);
