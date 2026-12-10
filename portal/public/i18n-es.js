@@ -84,3 +84,17 @@ Object.assign(window.I18N_ES.exact, {
   "From 0 until the end = the whole time. You can also drag its bar on the timeline.": "Desde 0 hasta el final = todo el tiempo. También puedes arrastrar su barra en la línea de tiempo."
 });
 window.I18N_ES.patterns.push(["Ticker {0}", "Cinta {0}"], ["Effect {0}", "Efecto {0}"]);
+Object.assign(window.I18N_ES.exact, {
+  "Amazon Signage Stick": "Amazon Signage Stick",
+  "Amazon's stick made for business screens. It plugs into the TV's HDMI port.": "El stick de Amazon hecho para pantallas de negocios. Se conecta al puerto HDMI de la TV.",
+  "Buy the Signage Stick on Amazon ↗": "Comprar el Signage Stick en Amazon ↗",
+  "Find Premier Signage on the Signage Stick": "Encontrar Premier Signage en el Signage Stick",
+  "Plug the stick into the TV and into power.": "Conecta el stick a la TV y a la corriente.",
+  "On your phone, install the free Amazon Signage app (App Store or Google Play) and log in with your Amazon account.": "En tu teléfono, instala la app gratuita Amazon Signage (App Store o Google Play) e inicia sesión con tu cuenta de Amazon.",
+  "Turn on Bluetooth, tap + in the app to find the stick, and choose your Wi-Fi.": "Activa el Bluetooth, toca + en la app para encontrar el stick y elige tu Wi-Fi.",
+  "When it asks for your signage app (CMS), choose Premier Signage. The stick installs it by itself in about 5 to 10 minutes.": "Cuando te pida tu app de señalización (CMS), elige Premier Signage. El stick la instala solo en unos 5 a 10 minutos.",
+  "The TV then shows a 6-character code. Go to Screens → Add screen and type it in.": "Luego la TV muestra un código de 6 caracteres. Ve a Pantallas → Agregar pantalla y escríbelo.",
+  "Premier Signage not in the list? Contact us. Updates come from Amazon automatically.": "¿Premier Signage no está en la lista? Contáctanos. Las actualizaciones llegan de Amazon automáticamente.",
+  "Regular Fire TV Stick": "Fire TV Stick normal",
+  "A streaming stick that plugs into the TV, with its remote": "Un stick que se conecta a la TV, con su control remoto"
+});

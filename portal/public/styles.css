@@ -703,3 +703,7 @@ html.ed-hide-nav .layout > .nav { display: none; }
 .ed-fxlist button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .sub-item.ed-cur { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tl-sub .tl-name { padding-left: 1.1rem; }
+/* Download app page: the Amazon Signage Stick, with its picture and where to buy it. */
+.stick-buy { display: flex; gap: .9rem; align-items: center; flex-wrap: wrap; padding: .6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.stick-buy img { width: 150px; height: auto; flex: 0 0 auto; }
+.stick-buy > div { flex: 1 1 180px; min-width: 0; }

@@ -67,3 +67,17 @@ Object.assign(window.I18N_PT.exact, {
   "From 0 until the end = the whole time. You can also drag its bar on the timeline.": "De 0 até o fim = o tempo todo. Você também pode arrastar a barra dele na linha do tempo."
 });
 window.I18N_PT.patterns.push(["Ticker {0}", "Letreiro {0}"], ["Effect {0}", "Efeito {0}"]);
+Object.assign(window.I18N_PT.exact, {
+  "Amazon Signage Stick": "Amazon Signage Stick",
+  "Amazon's stick made for business screens. It plugs into the TV's HDMI port.": "O stick da Amazon feito para telas de empresas. Ele se conecta à porta HDMI da TV.",
+  "Buy the Signage Stick on Amazon ↗": "Comprar o Signage Stick na Amazon ↗",
+  "Find Premier Signage on the Signage Stick": "Encontrar o Premier Signage no Signage Stick",
+  "Plug the stick into the TV and into power.": "Conecte o stick à TV e à tomada.",
+  "On your phone, install the free Amazon Signage app (App Store or Google Play) and log in with your Amazon account.": "No celular, instale o app gratuito Amazon Signage (App Store ou Google Play) e entre com sua conta da Amazon.",
+  "Turn on Bluetooth, tap + in the app to find the stick, and choose your Wi-Fi.": "Ligue o Bluetooth, toque em + no app para encontrar o stick e escolha seu Wi-Fi.",
+  "When it asks for your signage app (CMS), choose Premier Signage. The stick installs it by itself in about 5 to 10 minutes.": "Quando ele pedir seu app de sinalização (CMS), escolha Premier Signage. O stick o instala sozinho em cerca de 5 a 10 minutos.",
+  "The TV then shows a 6-character code. Go to Screens → Add screen and type it in.": "Depois a TV mostra um código de 6 caracteres. Vá em Telas → Adicionar tela e digite-o.",
+  "Premier Signage not in the list? Contact us. Updates come from Amazon automatically.": "O Premier Signage não está na lista? Fale conosco. As atualizações vêm da Amazon automaticamente.",
+  "Regular Fire TV Stick": "Fire TV Stick comum",
+  "A streaming stick that plugs into the TV, with its remote": "Um stick que se conecta à TV, com seu controle remoto"
+});
