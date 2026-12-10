@@ -1512,7 +1512,7 @@ router.use((err, req, res, next) => {
   if (status >= 500 && !(err instanceof ai.AiError)) console.error(err);
   // Clean up half-finished uploads.
   for (const f of [].concat(req.files || [], req.file || [])) fs.rm(f.path, { force: true }, () => {});
-  res.status(status).json({ error: status >= 500 && !(err instanceof HttpError) && !(err instanceof ai.AiError) ? "Something went wrong on the server." : err.message });
+  res.status(status).json({ error: status >= 500 && !(err instanceof HttpError) && !(err instanceof ai.AiError) && !err.expose ? "Something went wrong on the server." : err.message });
 });
 
 /** Tests swap in a fake email sender. */

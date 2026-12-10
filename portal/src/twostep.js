@@ -77,8 +77,8 @@ async function start(req, res, u, mailer, brandName) {
   } catch (e) {
     run("DELETE FROM login_codes WHERE id = ?", r.lastInsertRowid);
     console.error("Login code (" + via + ") to user " + u.id + " failed:", e.message);
-    const err = new Error(via === "sms" ? "We couldn't text your login code. Try again in a minute." : "We couldn't email your login code. Try again in a minute.");
-    err.status = 502; throw err;
+    const err = new Error(via === "sms" ? "We couldn't text your login code. Try again in a minute." : "We couldn't email your login code. Try again in a minute. If it keeps happening, contact us.");
+    err.status = 502; err.expose = true; throw err;
   }
   res.cookie(PENDING, pending, cookieOpts(req, CODE_MINUTES * 60e3));
   return { via, sentTo: via === "sms" ? maskCell(e164(u.cell)) : maskEmail(u.email) };
