@@ -18,6 +18,7 @@ const widgets = require("./widgets");
 const router = express.Router();
 // AI help questions can carry a screenshot (resized in the browser, base64): a bigger limit for that one address.
 router.use("/ai/help", express.json({ limit: "8mb" }));
+router.use("/ai/picture", express.json({ limit: "8mb" }));
 router.use(express.json({ limit: "1mb" }));
 router.use((req, res, next) => { if (req.body === undefined) req.body = {}; next(); });
 
@@ -1506,6 +1507,21 @@ router.post("/ai/design", async (req, res) => {
 
 // ---------- AI help (the ? button on every page) ----------
 const helpUsed = uid => (get("SELECT count FROM ai_help_usage WHERE user_id = ? AND day = ?", uid, today()) || { count: 0 }).count;
+/** AI picture editing: the picture (as the editor has it now) and an optional request; answers with text found and edits. Counts toward the client's daily AI limit. */
+router.post("/ai/picture", async (req, res) => {
+  const cid = targetCustomer(req);
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body.image || ""));
+  if (!m) throw bad("That picture can't be read. Use a JPG or PNG.");
+  if (m[2].length * 0.75 > 5 * 1024 * 1024) throw bad("That picture is too big (5 MB at most).");
+  const request = str(req.body.request, 1000, "Request").trim();
+  if (!ai.enabled()) throw new ai.AiError(503, "AI picture editing isn't set up yet. Add ANTHROPIC_API_KEY on the server.");
+  if (aiUsed(cid) >= ai.dailyLimit()) throw new HttpError(429, `This client has used all ${ai.dailyLimit()} AI requests for today. Try again tomorrow.`);
+  run(`INSERT INTO ai_usage (customer_id, day, count) VALUES (?, ?, 1)
+    ON CONFLICT (customer_id, day) DO UPDATE SET count = count + 1`, cid, today());
+  const out = await ai.pictureEdit({ pic: { mediaType: m[1], data: m[2] }, request, lang: ["es", "pt"].includes(req.body.lang) ? req.body.lang : "en" });
+  res.json(Object.assign(out, { left: Math.max(0, ai.dailyLimit() - aiUsed(cid)) }));
+});
+
 router.get("/ai/help", (req, res) => {
   const limit = ai.helpDailyLimit();
   res.json({ enabled: ai.enabled(), limit, left: Math.max(0, limit - helpUsed(req.user.id)) });

@@ -4061,6 +4061,291 @@ function uploadMediaFiles(files, { category = null, onProgress = null, global = 
   });
 }
 
+// ---------- picture editor (Media library): AI text changes, background removal, adjustments; saves a new picture ----------
+// Everything is drawn in the browser on a canvas. The AI (Claude) only looks at the picture and says what to change;
+// the original picture is never changed: the result is saved as a new picture (JPG or see-through PNG).
+const PE_FONTS = { sans: "Arial, Helvetica, sans-serif", serif: "Georgia, 'Times New Roman', serif",
+  condensed: "'Arial Narrow', 'Roboto Condensed', 'Oswald', sans-serif", script: "'Brush Script MT', 'Segoe Script', cursive" };
+const peCanvas = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+const peCopy = src => { const c = peCanvas(src.width, src.height); c.getContext("2d").drawImage(src, 0, 0); return c; };
+/** Brightness / contrast / color strength (-100..100) and black and white, pixel by pixel (works on every browser). */
+function peAdjust(src, a) {
+  const c = peCopy(src);
+  if (!a.brightness && !a.contrast && !a.saturation && !a.grayscale) return c;
+  const ctx = c.getContext("2d", { willReadFrequently: true }), im = ctx.getImageData(0, 0, c.width, c.height), d = im.data;
+  const b = a.brightness * 2.55, k = a.contrast * 2.55, f = (259 * (k + 255)) / (255 * (259 - k)), s = a.grayscale ? 0 : 1 + a.saturation / 100;
+  for (let i = 0; i < d.length; i += 4) {
+    let r = f * (d[i] - 128) + 128 + b, g = f * (d[i + 1] - 128) + 128 + b, bl = f * (d[i + 2] - 128) + 128 + b;
+    const y = 0.299 * r + 0.587 * g + 0.114 * bl;
+    d[i] = y + (r - y) * s; d[i + 1] = y + (g - y) * s; d[i + 2] = y + (bl - y) * s;
+  }
+  ctx.putImageData(im, 0, 0);
+  return c;
+}
+/** Makes the area around the seed points see-through, spreading over colors close to each seed's color. Soft edge of 1 pixel. */
+function peFlood(c, seeds, tol) {
+  const W = c.width, H = c.height, ctx = c.getContext("2d", { willReadFrequently: true }), im = ctx.getImageData(0, 0, W, H), d = im.data;
+  const done = new Uint8Array(W * H), q = new Int32Array(W * H), lim = tol * tol * 3;
+  let removed = 0;
+  for (const [sx, sy] of seeds) {
+    const p0 = sy * W + sx;
+    if (done[p0] || d[p0 * 4 + 3] === 0 && seeds.length > 1) continue;
+    const r0 = d[p0 * 4], g0 = d[p0 * 4 + 1], b0 = d[p0 * 4 + 2];
+    let head = 0, tail = 0; q[tail++] = p0; done[p0] = 1;
+    while (head < tail) {
+      const p = q[head++], x = p % W, y = (p / W) | 0;
+      d[p * 4 + 3] = 0; removed++;
+      for (const n of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, y > 0 ? p - W : -1, y < H - 1 ? p + W : -1]) {
+        if (n < 0 || done[n]) continue;
+        const dr = d[n * 4] - r0, dg = d[n * 4 + 1] - g0, db = d[n * 4 + 2] - b0, dist = dr * dr + dg * dg + db * db;
+        if (dist <= lim || d[n * 4 + 3] === 0) { done[n] = 1; q[tail++] = n; }
+        else if (dist <= lim * 2.6) { done[n] = 2; d[n * 4 + 3] = Math.min(d[n * 4 + 3], Math.round(255 * (Math.sqrt(dist / lim) - 1) / 0.62)); }
+      }
+    }
+  }
+  ctx.putImageData(im, 0, 0);
+  return removed;
+}
+/** Seeds for "remove background": the edge pixels close to the most common edge color. */
+function peEdgeSeeds(c, tol) {
+  const W = c.width, H = c.height, d = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+  const pts = [];
+  for (let x = 0; x < W; x += 1) pts.push([x, 0], [x, H - 1]);
+  for (let y = 0; y < H; y += 1) pts.push([0, y], [W - 1, y]);
+  const counts = new Map();
+  for (const [x, y] of pts) { const i = (y * W + x) * 4; if (d[i + 3] < 10) continue; const k = (d[i] >> 4) + "," + (d[i + 1] >> 4) + "," + (d[i + 2] >> 4); counts.set(k, (counts.get(k) || 0) + 1); }
+  if (!counts.size) return [];
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0].split(",").map(v => v * 16 + 8);
+  const lim = (tol + 12) * (tol + 12) * 3;
+  return pts.filter(([x, y]) => { const i = (y * W + x) * 4, dr = d[i] - top[0], dg = d[i + 1] - top[1], db = d[i + 2] - top[2]; return d[i + 3] >= 10 && dr * dr + dg * dg + db * db <= lim; });
+}
+/** The middle color of the thin ring just outside a box (what the letters sit on). */
+function peRingColor(c, x, y, w, h) {
+  const W = c.width, H = c.height, d = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, W, H).data, px = [];
+  const add = (X, Y) => { X = Math.round(X); Y = Math.round(Y); if (X < 0 || Y < 0 || X >= W || Y >= H) return; const i = (Y * W + X) * 4; px.push([d[i], d[i + 1], d[i + 2], d[i + 3]]); };
+  const step = Math.max(1, Math.round((w + h) / 200));
+  for (let o = 1; o <= 3; o++) {
+    for (let X = x - o; X <= x + w + o; X += step) { add(X, y - o); add(X, y + h + o); }
+    for (let Y = y - o; Y <= y + h + o; Y += step) { add(x - o, Y); add(x + w + o, Y); }
+  }
+  if (!px.length) return "rgba(255,255,255,1)";
+  const mid = k => px.map(p => p[k]).sort((a, b) => a - b)[px.length >> 1];
+  return "rgba(" + mid(0) + "," + mid(1) + "," + mid(2) + "," + (mid(3) / 255).toFixed(3) + ")";
+}
+
+async function pictureEditor(m, { toGlobal = false } = {}) {
+  const img = new Image();
+  img.src = m.src;
+  try { await img.decode(); } catch (_) { /* checked below */ }
+  if (!img.naturalWidth) { toast("This picture can't be opened in the editor.", true); return; }
+  const MAX = 2400, sc = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+  let work = peCanvas(img.naturalWidth * sc, img.naturalHeight * sc);
+  work.getContext("2d").drawImage(img, 0, 0, work.width, work.height);
+  const original = peCopy(work);
+  const undo = [];
+  let adjBase = null, found = [], tapMode = false, changed = false;
+  const adj = { brightness: 0, contrast: 0, saturation: 0, grayscale: false };
+
+  const view = h("canvas", { class: "pe-canvas" });
+  const boxes = h("div", { class: "pe-boxes" });
+  const stage = h("div", { class: "pe-stage" }, view, boxes);
+  const status = h("p", { class: "small muted pe-status" });
+  const show = () => {
+    view.width = work.width; view.height = work.height;
+    view.getContext("2d").drawImage(work, 0, 0);
+    boxes.replaceChildren(...found.map((t, i) => h("div", { class: "pe-box", "data-i": i, style: `left:${t.x}%;top:${t.y}%;width:${t.w}%;height:${t.h}%` })));
+    undoBtn.disabled = !undo.length;
+    stage.classList.toggle("tap", tapMode);
+  };
+  const commitAdj = () => {
+    if (!adjBase) return;
+    adjBase = null; Object.assign(adj, { brightness: 0, contrast: 0, saturation: 0, grayscale: false });
+    sliders.forEach(([k, el]) => { el.value = 0; }); bw.checked = false;
+  };
+  const push = () => { commitAdj(); undo.push(peCopy(work)); if (undo.length > 15) undo.shift(); changed = true; };
+  const geometry = () => { found = []; renderFound(); };
+
+  // --- text ---
+  const replaceText = t => {
+    const W = work.width, H = work.height, x = t.x / 100 * W, y = t.y / 100 * H, w = t.w / 100 * W, hh = t.h / 100 * H;
+    // A little extra around the box (the AI's boxes are close, not exact), more to the sides.
+    const pad = Math.max(2, hh * 0.15), padX = Math.max(3, hh * 0.3), ctx = work.getContext("2d");
+    // Whole pixels, so the cover has no half-see-through edge.
+    const rx = Math.floor(x - padX), ry = Math.floor(y - pad), rw = Math.ceil(x + w + padX) - rx, rh = Math.ceil(y + hh + pad) - ry;
+    const bg = peRingColor(work, rx, ry, rw, rh);
+    ctx.save(); ctx.clearRect(rx, ry, rw, rh); ctx.fillStyle = bg; ctx.fillRect(rx, ry, rw, rh);
+    const txt = String(t.newText || "").trim();
+    if (txt) {
+      let size = hh * 0.92;
+      const font = () => (t.bold ? "bold " : "") + Math.max(4, size) + "px " + (PE_FONTS[t.font] || PE_FONTS.sans);
+      ctx.font = font();
+      const room = Math.max(w, Math.min(W * 0.96, w * 1.25));
+      while (ctx.measureText(txt).width > room && size > 4) { size *= 0.94; ctx.font = font(); }
+      ctx.fillStyle = t.color || "#000000"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(txt, Math.min(W - room / 2, Math.max(room / 2, x + w / 2)), y + hh / 2 + size * 0.04);
+    }
+    ctx.restore();
+  };
+  const foundList = h("div", { class: "pe-found" });
+  const renderFound = () => {
+    foundList.replaceChildren(...(found.length ? [
+      ...found.map((t, i) => h("div", { class: "pe-text-row" },
+        h("input", { value: t.newText, "data-noi18n": "", "aria-label": "Text", maxlength: 200,
+          onfocus: () => boxes.querySelector(`[data-i="${i}"]`)?.classList.add("on"), onblur: () => boxes.querySelector(`[data-i="${i}"]`)?.classList.remove("on"),
+          oninput: e => { t.newText = e.target.value; } }),
+        h("button", { type: "button", class: "small", title: "Remove this text from the picture", onclick: () => { t.newText = ""; renderFound(); } }, "✕"))),
+      h("button", { type: "button", class: "small primary", onclick: () => {
+        const todo = found.filter(t => t.newText !== t.text);
+        if (!todo.length) { toast("Change some words first."); return; }
+        push(); todo.forEach(replaceText);
+        found = found.filter(t => t.newText.trim()).map(t => Object.assign(t, { text: t.newText }));
+        show(); renderFound(); toast("Text changed.");
+      } }, "Apply text changes")]
+      : [h("p", { class: "small muted" }, "Tap ✨ Find text and the AI lists the words in the picture so you can change them.")]));
+  };
+
+  // --- AI ---
+  const aiReq = h("textarea", { rows: 2, maxlength: 1000, placeholder: I18N.t("For example: change “Open” to “Closed”, remove the white background, make it brighter") });
+  const aiNote = h("p", { class: "small pe-ai-note" });
+  const aiLeft = h("span", { class: "small muted" });
+  const aiBtns = [];
+  const runAi = async request => {
+    aiBtns.forEach(b => (b.disabled = true)); aiNote.textContent = "The AI is looking at the picture…";
+    try {
+      commitAdj();
+      const big = Math.max(work.width, work.height), s = Math.min(1, 1568 / big), small = peCanvas(work.width * s, work.height * s);
+      small.getContext("2d").drawImage(work, 0, 0, small.width, small.height);
+      const r = await api("POST", "/ai/picture", { image: small.toDataURL("image/png").length < 6e6 ? small.toDataURL("image/png") : small.toDataURL("image/jpeg", 0.9), request,
+        lang: I18N.lang ? I18N.lang() : "en" });
+      aiLeft.textContent = r.left + " AI request(s) left today";
+      aiNote.textContent = r.summary || "";
+      if (!request) { found = r.texts.map(t => Object.assign(t, { newText: t.text })); renderFound(); show(); return; }
+      const edits = r.texts.filter(t => t.newText !== t.text);
+      const any = edits.length || r.crop || r.brightness || r.contrast || r.saturation || r.grayscale || r.rotate || r.flip || r.removeBackground;
+      if (!any) { found = r.texts.map(t => Object.assign(t, { newText: t.text })); renderFound(); show(); return; }
+      push();
+      edits.forEach(replaceText);
+      found = r.texts.filter(t => t.newText.trim()).map(t => Object.assign(t, { text: t.newText }));
+      if (r.crop) { const c = r.crop, nw = peCanvas(c.w / 100 * work.width, c.h / 100 * work.height); nw.getContext("2d").drawImage(work, -c.x / 100 * work.width, -c.y / 100 * work.height); work = nw; found = []; }
+      if (r.brightness || r.contrast || r.saturation || r.grayscale) work = peAdjust(work, r);
+      if (r.removeBackground) peFlood(work, peEdgeSeeds(work, Number(tolEl.value)), Number(tolEl.value));
+      if (r.rotate) { rotate(r.rotate, true); }
+      if (r.flip) { flip(true); }
+      renderFound(); show();
+    } catch (e) { aiNote.textContent = ""; fail(e); }
+    finally { aiBtns.forEach(b => (b.disabled = false)); }
+  };
+  const doBtn = h("button", { type: "button", class: "primary small", onclick: () => { const v = aiReq.value.trim(); if (!v) { toast("Type what to change first."); aiReq.focus(); return; } runAi(v); } }, "✨ Do it");
+  const findBtn = h("button", { type: "button", class: "small", onclick: () => runAi("") }, "✨ Find text");
+  aiBtns.push(doBtn, findBtn);
+  const aiBox = h("section", { class: "pe-sec" }, h("h3", {}, "✨ Edit with AI"), aiReq, h("div", { class: "pe-row" }, doBtn, findBtn, aiLeft), aiNote);
+  api("GET", "/ai/status").then(s => {
+    if (!s.enabled) aiBox.replaceChildren(h("h3", {}, "✨ Edit with AI"), h("p", { class: "small muted" }, "AI editing isn't set up on this portal yet. You can still remove backgrounds and adjust the picture below."));
+    else if (s.left !== null) aiLeft.textContent = s.left + " AI request(s) left today";
+  }).catch(() => {});
+
+  // --- background ---
+  const tolEl = h("input", { type: "range", min: 4, max: 90, value: 32, "aria-label": "How close a color must be" });
+  const tapBtn = h("button", { type: "button", class: "small", onclick: () => { tapMode = !tapMode; tapBtn.classList.toggle("on", tapMode); show(); status.textContent = tapMode ? "Tap the color to remove on the picture." : ""; } }, "👆 Tap a color to remove");
+  view.addEventListener("click", e => {
+    if (!tapMode) return;
+    const r = view.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * work.width), y = Math.floor((e.clientY - r.top) / r.height * work.height);
+    if (x < 0 || y < 0 || x >= work.width || y >= work.height) return;
+    push(); peFlood(work, [[x, y]], Number(tolEl.value)); show();
+  });
+  const autoBg = () => {
+    const seeds = peEdgeSeeds(work, Number(tolEl.value));
+    if (!seeds.length) { toast("The edges are already see-through."); return; }
+    push(); peFlood(work, seeds, Number(tolEl.value)); show();
+    toast("Background removed. Save as PNG to keep it see-through.");
+  };
+  const trim = () => {
+    const W = work.width, H = work.height, d = work.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) { toast("The picture is empty."); return; }
+    if (x0 === 0 && y0 === 0 && x1 === W - 1 && y1 === H - 1) { toast("There are no empty edges to trim."); return; }
+    push(); const nw = peCanvas(x1 - x0 + 1, y1 - y0 + 1); nw.getContext("2d").drawImage(work, -x0, -y0); work = nw; geometry(); show();
+  };
+  const bgBox = h("section", { class: "pe-sec" }, h("h3", {}, "Background"),
+    h("div", { class: "pe-row" }, h("button", { type: "button", class: "small", onclick: autoBg }, "Remove background"), tapBtn, h("button", { type: "button", class: "small", onclick: trim }, "Trim empty edges")),
+    h("label", { class: "small pe-slider" }, "Color match", tolEl),
+    h("p", { class: "small muted" }, "Works best on a plain background (white or one color). If too much or too little goes, Undo and move Color match."));
+
+  // --- adjust ---
+  const slider = (k, label) => {
+    const el = h("input", { type: "range", min: -100, max: 100, value: 0, "aria-label": label, oninput: () => {
+      if (!adjBase) { undo.push(peCopy(work)); if (undo.length > 15) undo.shift(); adjBase = peCopy(work); changed = true; }
+      adj[k] = Number(el.value); work = peAdjust(adjBase, adj); show();
+    } });
+    return [k, el, h("label", { class: "small pe-slider" }, label, el)];
+  };
+  const sliders = [slider("brightness", "Brightness"), slider("contrast", "Contrast"), slider("saturation", "Color")];
+  const bw = h("input", { type: "checkbox", onchange: () => {
+    if (!adjBase) { undo.push(peCopy(work)); adjBase = peCopy(work); changed = true; }
+    adj.grayscale = bw.checked; work = peAdjust(adjBase, adj); show();
+  } });
+  function rotate(deg, inAi) {
+    if (!inAi) push();
+    const turn = deg % 180 !== 0, nw = peCanvas(turn ? work.height : work.width, turn ? work.width : work.height), ctx = nw.getContext("2d");
+    ctx.translate(nw.width / 2, nw.height / 2); ctx.rotate(deg * Math.PI / 180); ctx.drawImage(work, -work.width / 2, -work.height / 2);
+    work = nw; geometry(); if (!inAi) show();
+  }
+  function flip(inAi) {
+    if (!inAi) push();
+    const nw = peCanvas(work.width, work.height), ctx = nw.getContext("2d"); ctx.translate(nw.width, 0); ctx.scale(-1, 1); ctx.drawImage(work, 0, 0);
+    work = nw; geometry(); if (!inAi) show();
+  }
+  const adjBox = h("section", { class: "pe-sec" }, h("h3", {}, "Adjust"), ...sliders.map(s => s[2]),
+    h("label", { class: "small check-inline" }, bw, " Black and white"),
+    h("div", { class: "pe-row" }, h("button", { type: "button", class: "small", onclick: () => rotate(90) }, "↻ Rotate"), h("button", { type: "button", class: "small", onclick: () => flip() }, "⇋ Flip")));
+
+  const undoBtn = h("button", { type: "button", class: "small", onclick: () => { if (!undo.length) return; adjBase = null; Object.assign(adj, { brightness: 0, contrast: 0, saturation: 0, grayscale: false }); sliders.forEach(s => (s[1].value = 0)); bw.checked = false; work = undo.pop(); geometry(); show(); } }, "↶ Undo");
+  const resetBtn = h("button", { type: "button", class: "small", onclick: () => { push(); work = peCopy(original); geometry(); show(); } }, "Start over");
+
+  // --- save ---
+  const base = String(m.name || "picture").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/( \(edited\))+$/, "");
+  const nameIn = h("input", { value: (base + " (edited)").slice(0, 200), maxlength: 200, "aria-label": "Name of the new picture", "data-noi18n": "" });
+  const save = async (png, btn) => {
+    commitAdj();
+    const name = (nameIn.value.trim() || base + " (edited)").slice(0, 190);
+    let out = work;
+    if (!png) { out = peCanvas(work.width, work.height); const c = out.getContext("2d"); c.fillStyle = "#ffffff"; c.fillRect(0, 0, out.width, out.height); c.drawImage(work, 0, 0); }
+    btn.disabled = true;
+    try {
+      const blob = await new Promise(r => out.toBlob(r, png ? "image/png" : "image/jpeg", 0.92));
+      const file = new File([blob], name + (png ? ".png" : ".jpg"), { type: png ? "image/png" : "image/jpeg" });
+      const cat = png ? (m.category === "picture" || !m.category ? "png" : m.category) : (m.category === "png" ? "picture" : m.category || "picture");
+      const d = await uploadMediaFiles([file], { global: toGlobal, category: cat });
+      // The upload keeps the file name as the picture's name.
+      if (d[0] && d[0].name !== name && !d[0].reused) await api("PATCH", "/media/" + d[0].id, { name }).catch(() => {});
+      changed = false; dlg.close();
+      toast(toGlobal ? "Saved as a new picture in Global media." : "Saved as a new picture. The original didn't change.");
+      route();
+    } catch (e) { fail(e); btn.disabled = false; }
+  };
+  const jpgBtn = h("button", { type: "button", class: "primary", onclick: e => save(false, e.currentTarget) }, "Save as new picture (JPG)");
+  const pngBtn = h("button", { type: "button", class: "primary", onclick: e => save(true, e.currentTarget) }, "Save as PNG (see-through)");
+  const dlg = h("dialog", { class: "pe-dlg" },
+    h("div", { class: "pe-head" }, h("h2", {}, "Edit picture"), h("span", { class: "small muted", "data-noi18n": "" }, m.name),
+      h("button", { type: "button", class: "small pe-close", "aria-label": "Close", onclick: () => close() }, "✕")),
+    h("div", { class: "pe-body" },
+      h("div", { class: "pe-left" }, stage, status, h("div", { class: "pe-row" }, undoBtn, resetBtn)),
+      h("div", { class: "pe-right" }, aiBox, h("section", { class: "pe-sec" }, h("h3", {}, "Text in the picture"), foundList), bgBox, adjBox)),
+    h("div", { class: "pe-foot" }, field("Name of the new picture", nameIn),
+      h("div", { class: "pe-row" }, h("button", { type: "button", onclick: () => close() }, "Cancel"), jpgBtn, pngBtn),
+      h("p", { class: "small muted" }, toGlobal ? "The new picture goes into Global media. The original stays as it is." : "The new picture goes into this client's media. The original stays as it is.")));
+  const close = async () => {
+    if (changed && !await confirmDlg("Close without saving?", "Your changes to this picture will be lost.", "Close")) return;
+    changed = false; dlg.close();
+  };
+  dlg.addEventListener("cancel", e => { e.preventDefault(); close(); });
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  renderFound(); show();
+  dlg.showModal();
+}
+
 /** Your team's admins manage global media (shared with every client). */
 const globalAdmin = () => isStaff() && isAdmin();
 async function renderMedia(main) {
@@ -4127,18 +4412,19 @@ async function renderMedia(main) {
         m.kind === "image" && canEdit(m) ? h("label", { class: "cat-move small" }, "Category ", h("select", { "aria-label": "Category", onchange: async e => {
           try { await api("PATCH", "/media/" + m.id, { category: e.target.value }); toast("Moved to " + PICTURE_CATS.find(([k]) => k === e.target.value)[1] + "s."); route(); } catch (er) { fail(er); }
         } }, PICTURE_CATS.map(([k, l]) => h("option", { value: k, selected: m.category === k }, l)))) : null),
-      canEdit(m) ? h("div", { class: "acts" },
-        h("button", { class: "small", onclick: async () => {
+      m.kind === "image" || canEdit(m) ? h("div", { class: "acts" },
+        m.kind === "image" ? h("button", { class: "small", title: "Change text with AI, remove the background, adjust. Saves a new picture.", onclick: () => pictureEditor(m, { toGlobal: isGlobal && globalAdmin() }) }, "✨ Edit") : null,
+        canEdit(m) ? h("button", { class: "small", onclick: async () => {
           const r = await dialog("Rename", field("Name", h("input", { name: "name", value: m.name, required: true, maxlength: 200 })),
             { onSubmit: f => api("PATCH", "/media/" + m.id, { name: f.get("name") }) });
           if (r) route();
-        } }, "Rename"),
-        h("button", { class: "small danger", onclick: async () => {
+        } }, "Rename") : null,
+        canEdit(m) ? h("button", { class: "small danger", onclick: async () => {
           const warn = m.global ? " It's global media: it will be removed from every client's playlists and designs that use it."
             : m.usedIn.length ? " It will be removed from: " + m.usedIn.map(p => p.name).join(", ") + "." : "";
           if (!await confirmDlg("Delete “" + m.name + "”?", "This can't be undone." + warn)) return;
           try { await api("DELETE", "/media/" + m.id); toast("Deleted."); route(); } catch (e) { fail(e); }
-        } }, "Delete")) : null)))
+        } }, "Delete") : null) : null)))
       : isGlobal && !media.length ? h("div", { class: "card empty" }, globalAdmin() ? "No global media yet. Upload pictures and videos here to share them with every client." : "No global media yet.")
       : h("div", { class: "card empty" }, media.length ? "Nothing in " + tabLabel + " yet." + (tab === "shape" ? " Tap “+ Add shape” to make one." : pictureTab ? " Upload pictures here, or move them here from another category." : "")
         : "No media yet. Upload images and videos to use in playlists."));

@@ -193,4 +193,86 @@ async function help({ question, history, context, images = [] }) {
   return text;
 }
 
-module.exports = { enabled, dailyLimit, design, mergeWords, setClient, AiError, MODEL, Design, help, helpDailyLimit };
+// ---------- AI picture editing (Media library) ----------
+// Claude looks at the picture and answers with the text it finds (where, what color) and a list of edits the
+// portal's picture editor can do in the browser: change or remove text, crop, brightness / contrast / color,
+// black and white, rotate, flip, remove a plain background. Claude doesn't draw pixels itself.
+const box = { x: z.number().describe("Left edge, % of the picture width (0-100)"), y: z.number().describe("Top edge, % of the picture height (0-100)"),
+  w: z.number().describe("Width, % of the picture width"), h: z.number().describe("Height, % of the picture height") };
+const PictureEdit = z.object({
+  summary: z.string().describe("One or two plain sentences for the business owner: what you found and what you changed. If something they asked for can't be done with these tools, say so here."),
+  texts: z.array(z.object({
+    text: z.string().describe("The text exactly as it appears now (one line)"),
+    newText: z.string().describe("What it should say after the edit. Same as text when unchanged; empty string to remove it."),
+    ...box,
+    color: hex.describe("Color of the letters as #rrggbb"),
+    bold: z.boolean(),
+    font: z.enum(["sans", "serif", "condensed", "script"])
+  })).describe("Every line of readable text in the picture, one item per line, tight boxes around the letters."),
+  crop: z.object({ ...box }).nullable().describe("Part of the picture to keep, or null for no crop"),
+  brightness: z.number().describe("-100 to 100, 0 = no change"),
+  contrast: z.number().describe("-100 to 100, 0 = no change"),
+  saturation: z.number().describe("-100 to 100, 0 = no change; -100 = no color"),
+  grayscale: z.boolean(),
+  rotate: z.number().describe("Clockwise turn in degrees: 0, 90, 180 or 270"),
+  flip: z.boolean().describe("Mirror left to right"),
+  removeBackground: z.boolean().describe("Make the plain background around the subject see-through")
+});
+const PICTURE_RULES = `You help a business owner edit a picture for their TV screens. You can't draw. You answer with edits that the
+picture editor applies: replace or remove lines of text (it covers the old letters with the color around them and writes the new words in
+the same spot, color and style), crop, brightness, contrast, color strength, black and white, rotate, flip, and make a plain background
+see-through.
+
+- Always list every line of readable text with a tight box (in % of the picture), its letter color, bold or not and the closest font kind.
+- Without a request, or for things the request doesn't mention, keep newText the same as text and every other edit at "no change".
+- Do only what was asked. Keep their spelling, prices and capital letters unless asked to change them.
+- removeBackground only works well when the background is one plain color (white, a solid color); if the background is a photo, say in the summary that it may not remove cleanly.
+- If they ask for something these tools can't do (add objects, change a face, new picture), say so plainly in the summary and do what you can.
+- Write the summary in the language of the request (English if there's no request).`;
+
+/** pic: { mediaType, data (base64) }. Returns the parsed PictureEdit. */
+async function pictureEdit({ pic, request, lang }) {
+  if (!enabled()) throw new AiError(503, "AI picture editing isn't set up yet. Add ANTHROPIC_API_KEY on the server.");
+  const { betaZodOutputFormat } = require("@anthropic-ai/sdk/helpers/beta/zod");
+  const Anthropic = require("@anthropic-ai/sdk").default;
+  const ask = request ? "Request from the business owner:\n" + request : "No request yet: just find the text in the picture (change nothing)." +
+    (lang === "es" ? " Write the summary in Mexican Spanish." : lang === "pt" ? " Write the summary in Brazilian Portuguese." : "");
+  let res;
+  try {
+    res = await getClient().beta.messages.parse({
+      model: MODEL,
+      max_tokens: 8000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "low", format: betaZodOutputFormat(PictureEdit) },
+      system: PICTURE_RULES,
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: pic.mediaType, data: pic.data } }, { type: "text", text: ask }] }]
+    });
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new AiError(503, "The AI key on the server isn't working. Check ANTHROPIC_API_KEY.");
+    if (e instanceof Anthropic.RateLimitError) throw new AiError(429, "The AI is busy right now. Try again in a minute.");
+    if (e instanceof Anthropic.BadRequestError) { console.error("AI picture request rejected:", e.message); throw new AiError(502, "The AI couldn't handle that picture. Try a smaller JPG or PNG."); }
+    if (e instanceof Anthropic.APIError || e instanceof Anthropic.APIConnectionError) { console.error("AI picture error:", e.message); throw new AiError(502, "The AI service didn't answer. Try again in a minute."); }
+    throw e;
+  }
+  if (res.stop_reason === "refusal") throw new AiError(422, "The AI declined that request. Try describing it differently.");
+  if (res.stop_reason === "max_tokens" || !res.parsed_output) throw new AiError(502, "The AI's answer was incomplete. Try again.");
+  return cleanPictureEdit(res.parsed_output);
+}
+/** Numbers kept in range, text kept short: the browser applies these directly. */
+function cleanPictureEdit(o) {
+  const n = (v, lo, hi, d = 0) => { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
+  const col = v => (/^#[0-9a-f]{6}$/i.test(String(v)) ? String(v).toLowerCase() : "#000000");
+  const bx = b => { const x = n(b.x, 0, 100), y = n(b.y, 0, 100); return { x, y, w: n(b.w, 0, 100 - x), h: n(b.h, 0, 100 - y) }; };
+  const crop = o.crop ? bx(o.crop) : null;
+  return {
+    summary: String(o.summary || "").slice(0, 600),
+    texts: (Array.isArray(o.texts) ? o.texts : []).slice(0, 40).map(t => ({ text: String(t.text || "").slice(0, 200), newText: String(t.newText ?? t.text ?? "").slice(0, 200), ...bx(t),
+      color: col(t.color), bold: !!t.bold, font: ["sans", "serif", "condensed", "script"].includes(t.font) ? t.font : "sans" })).filter(t => t.w > 0 && t.h > 0),
+    crop: crop && crop.w >= 2 && crop.h >= 2 && !(crop.x <= 0.5 && crop.y <= 0.5 && crop.w >= 99 && crop.h >= 99) ? crop : null,
+    brightness: n(o.brightness, -100, 100), contrast: n(o.contrast, -100, 100), saturation: n(o.saturation, -100, 100),
+    grayscale: !!o.grayscale, rotate: [0, 90, 180, 270].includes(Number(o.rotate)) ? Number(o.rotate) : 0, flip: !!o.flip, removeBackground: !!o.removeBackground
+  };
+}
+
+module.exports = { enabled, dailyLimit, design, mergeWords, setClient, AiError, MODEL, Design, help, helpDailyLimit, pictureEdit, cleanPictureEdit, PictureEdit };

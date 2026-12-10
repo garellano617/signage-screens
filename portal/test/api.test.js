@@ -1977,3 +1977,40 @@ test("free trial: 1 TV for 30 days, then the TV shows a 'trial ended' message un
     assert.doesNotMatch(JSON.stringify(cfg.layers), /free trial has ended/);
   } finally { cookie = saved.cookie; scopeId = saved.scopeId; }
 });
+
+test("AI picture editing: sends the picture, cleans the answer, counts toward the daily limit", async () => {
+  const ai = require("../src/ai");
+  cookie = ""; scopeId = null;
+  await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
+  const c = await call("POST", "/api/customers", { name: "Picture Edit Co" });
+  scopeId = c.body.id;
+  const png = "data:image/png;base64," + Buffer.from("fakepng").toString("base64");
+  ai.setClient(null); delete process.env.ANTHROPIC_API_KEY;
+  assert.equal((await call("POST", "/api/ai/picture", { image: png })).status, 503);
+  let sent = null;
+  ai.setClient({ beta: { messages: { parse: async p => { sent = p; return { stop_reason: "end_turn", parsed_output: {
+    summary: "Changed Open to Closed.",
+    texts: [{ text: "Open", newText: "Closed", x: 10, y: 20, w: 30, h: 10, color: "#FF0000", bold: true, font: "sans" },
+      { text: "bad box", newText: "x", x: 95, y: 5, w: 50, h: 0, color: "red", bold: false, font: "comic" }],
+    crop: { x: 0, y: 0, w: 100, h: 100 }, brightness: 250, contrast: 0, saturation: -10, grayscale: false, rotate: 45, flip: false, removeBackground: true } }; } } } });
+  process.env.AI_DAILY_LIMIT = "2";
+  assert.equal((await call("POST", "/api/ai/picture", { image: "data:text/html;base64,AAAA" })).status, 400);
+  const r = await call("POST", "/api/ai/picture", { image: png, request: "Change Open to Closed" });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(sent.messages[0].content[0].type, "image");
+  assert.equal(sent.messages[0].content[0].source.media_type, "image/png");
+  assert.match(sent.messages[0].content[1].text, /Change Open to Closed/);
+  assert.ok(sent.output_config.format, "structured output");
+  assert.equal(r.body.texts.length, 1, "a zero-height box is dropped");
+  assert.deepEqual(r.body.texts[0], { text: "Open", newText: "Closed", x: 10, y: 20, w: 30, h: 10, color: "#ff0000", bold: true, font: "sans" });
+  assert.equal(r.body.crop, null, "a whole-picture crop is no crop");
+  assert.equal(r.body.brightness, 100);
+  assert.equal(r.body.rotate, 0);
+  assert.equal(r.body.removeBackground, true);
+  assert.equal(r.body.left, 1);
+  assert.equal((await call("POST", "/api/ai/picture", { image: png })).status, 200);
+  assert.equal((await call("POST", "/api/ai/picture", { image: png })).status, 429, "daily limit");
+  ai.setClient(null); delete process.env.AI_DAILY_LIMIT;
+  await call("DELETE", "/api/customers/" + c.body.id);
+  scopeId = null;
+});
