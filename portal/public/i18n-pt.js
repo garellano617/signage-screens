@@ -231,3 +231,15 @@ Object.assign(window.I18N_PT.exact, {
   "Size of the highlighted part": "Tamanho da parte destacada",
   "Part": "Parte"
 });
+Object.assign(window.I18N_PT.exact, {
+  "Place in the line:": "Posição na linha:",
+  "⤒ Top": "⤒ Em cima", "↕ Middle": "↕ No meio", "⤓ Bottom": "⤓ Embaixo", "Normal": "Normal",
+  "⇕ Up / down": "⇕ Subir / descer",
+  "Line up the top of these letters with the top of the rest": "Alinha o topo destas letras com o topo das outras",
+  "Center these letters up and down in the line": "Centraliza estas letras de cima a baixo na linha",
+  "Line up the bottom of these letters with the bottom of the rest": "Alinha a base destas letras com a base das outras",
+  "Sit on the same line as the rest (as usual)": "Na mesma linha que as outras (como sempre)",
+  "Raise or lower these letters by any amount": "Sobe ou desce estas letras o quanto quiser",
+  "Raise or lower the highlighted part": "Subir ou descer a parte destacada",
+  "Take this part's own font, size, colour and placement away": "Tira a fonte, o tamanho, a cor e a posição próprios desta parte"
+});

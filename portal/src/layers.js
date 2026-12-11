@@ -261,6 +261,9 @@ function sanitizeLayers(input, checkImage) {
       // Colour, font and size for parts of the text (size z = times the text's own size).
       cruns: kind === "text" ? partRuns(b.cruns, r => ({ c: color(r.c, "") })).filter(r => r.c) : [],
       fruns: kind === "text" ? partRuns(b.fruns, r => ({ f: CUSTOM_FONT.test(String(r.f)) ? String(r.f) : pick(r.f, FONTS, "") })).filter(r => r.f) : [],
+      // Up / down placement for parts: "top" / "middle" / "bottom" of the line, or a nudge in em (+ = higher).
+      yruns: kind === "text" ? partRuns(b.yruns, r => ({ v: ["top", "middle", "bottom"].includes(r.v) ? r.v
+        : (n => (Number.isFinite(n) && n ? Math.round(Math.min(2, Math.max(-2, n)) * 100) / 100 : null))(Number(r.v)) })).filter(r => r.v !== null && r.v !== 0) : [],
       zruns: kind === "text" ? partRuns(b.zruns, r => ({ z: (n => (Number.isFinite(n) && n > 0 ? Math.round(Math.min(5, Math.max(0.2, n)) * 100) / 100 : 0))(Number(r.z)) })).filter(r => r.z && r.z !== 1) : [],
       // Locked at the bottom (backgrounds): always under everything, can't be clicked or dragged in the designer.
       locked: kind !== "text" && !!b.locked,

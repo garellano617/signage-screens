@@ -1012,6 +1012,10 @@ test("text and pictures: timeline rows and entrance/exit transitions are kept an
   assert.deepEqual(pt.cruns, [{ s: 4, e: 8, c: "#ff0000" }]);
   assert.deepEqual(pt.fruns, [{ s: 4, e: 8, f: "serif" }, { s: 9, e: 14, f: "c:7" }]);
   assert.deepEqual(pt.zruns, [{ s: 4, e: 8, z: 1.5 }, { s: 0, e: 3, z: 5 }]);
+  // Up / down placement of parts: top / middle / bottom, or a nudge in em (-2..2); anything else dropped.
+  const yp = sanitizeLayers({ text: { enabled: true, blocks: [{ kind: "text", text: "$9.99 each",
+    yruns: [{ s: 3, e: 5, v: "top" }, { s: 6, e: 8, v: 0.456 }, { s: 0, e: 1, v: "up" }, { s: 1, e: 2, v: 9 }, { s: 8, e: 9, v: 0 }] }] } }, () => true).text.blocks[0];
+  assert.deepEqual(yp.yruns, [{ s: 3, e: 5, v: "top" }, { s: 6, e: 8, v: 0.46 }, { s: 1, e: 2, v: 2 }]);
   // An uploaded font used only on a part goes to the TV; one that's gone falls back to the text's font.
   const { withFonts } = require("../src/layers");
   const wf = withFonts({ text: { blocks: [{ kind: "text", text: "Big SALE today", font: "sans", fruns: [{ s: 4, e: 8, f: "c:7" }, { s: 9, e: 14, f: "c:8" }] }] } },

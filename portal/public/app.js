@@ -1735,7 +1735,7 @@ async function renderLayers(main, id, kind) {
       const keys = [...(b.kind === edStyle.kind ? STYLE_KEYS[b.kind] || [] : []), ...STYLE_KEYS.any];
       keys.forEach(k => { if (edStyle[k] !== undefined) b[k] = JSON.parse(JSON.stringify(edStyle[k])); });
       // Letter spacing / thickness set on parts of a text follow the new style.
-      if (b.kind === "text" && edStyle.kind === "text") { b.runs = []; b.wruns = []; b.cruns = []; b.fruns = []; b.zruns = []; }
+      if (b.kind === "text" && edStyle.kind === "text") { b.runs = []; b.wruns = []; b.cruns = []; b.fruns = []; b.zruns = []; b.yruns = []; }
     });
     change(); drawToolbar(); drawSide();
   }
@@ -2854,7 +2854,7 @@ async function renderLayers(main, id, kind) {
   const weightName = v => WEIGHT_NAMES.find(([m]) => v < m)[1];
   /** After typing in the text: keep each part's spacing on the same letters / lines. */
   function remapSpacing(b, a, z) {
-    const PARTS = ["runs", "wruns", "cruns", "fruns", "zruns"];
+    const PARTS = ["runs", "wruns", "cruns", "fruns", "zruns", "yruns"];
     if (!PARTS.some(k => b[k] && b[k].length) && !(b.llh && b.llh.some(Boolean))) return;
     let p = 0; while (p < a.length && p < z.length && a[p] === z[p]) p++;
     let q = 0; while (q < a.length - p && q < z.length - p && a[a.length - 1 - q] === z[z.length - 1 - q]) q++;
@@ -2911,6 +2911,28 @@ async function renderLayers(main, id, kind) {
         } }, r ? "Reset this part" : "Reset all")));
   }
 
+  /**
+   * Where a part sits in its line (handy when it's smaller or bigger than the rest): top, middle or bottom of the
+   * line's letters, or raised / lowered by any amount (b.yruns v: "top" / "middle" / "bottom" / em, + = higher).
+   */
+  function partPlace(b, pr, endTyping) {
+    const now = partAt(b, "yruns", pr, "");
+    const num = typeof now === "number" ? now : 0;
+    const val = h("span", { class: "sp-val" }, (num > 0 ? "+" : "") + Math.round(num * 100));
+    const put = v => { endTyping(); setPart(b, "yruns", "v", pr.s, pr.e, v, ""); change(); drawToolbar(); };
+    const pb = (label, v, title) => tbBtn(label, now === v, () => put(v), title);
+    return h("div", { class: "tb-place" },
+      h("span", {}, "Place in the line:"),
+      pb("⤒ Top", "top", "Line up the top of these letters with the top of the rest"),
+      pb("↕ Middle", "middle", "Center these letters up and down in the line"),
+      pb("⤓ Bottom", "bottom", "Line up the bottom of these letters with the bottom of the rest"),
+      pb("Normal", "", "Sit on the same line as the rest (as usual)"),
+      h("label", { class: "sp-row tb-nudge", title: "Raise or lower these letters by any amount" }, h("span", {}, "⇕ Up / down"),
+        h("input", { type: "range", min: -1, max: 1, step: 0.02, value: num, "aria-label": "Raise or lower the highlighted part",
+          oninput: e => { endTyping(); const v = Math.round(Number(e.target.value) * 100) / 100; setPart(b, "yruns", "v", pr.s, pr.e, v || "", ""); val.textContent = (v > 0 ? "+" : "") + Math.round(v * 100); change(); },
+          onchange: () => drawToolbar() }), val));
+  }
+
   // ---------- toolbar ----------
   const toolbar = h("div", { class: "card ed-toolbar" });
   const tbBtn = (label, on, onclick, title) => h("button", { type: "button", class: "small" + (on ? " on" : ""), title: title || label, onclick }, label);
@@ -2948,8 +2970,10 @@ async function renderLayers(main, id, kind) {
             tbBtn("Use the whole text", false, () => { typedRange = null; if (textBox && textBox.isConnected) textBox.setSelectionRange(0, 0); partKey = ""; drawToolbar(); }),
             tbBtn("↺ Plain again", false, () => {
               setPart(b, "cruns", "c", pr.s, pr.e, null, null); setPart(b, "fruns", "f", pr.s, pr.e, null, null); setPart(b, "zruns", "z", pr.s, pr.e, null, null);
+              setPart(b, "yruns", "v", pr.s, pr.e, null, null);
               change(); drawToolbar();
-            }, "Take this part's own font, size and colour away")));
+            }, "Take this part's own font, size, colour and placement away"),
+            partPlace(b, pr, endTyping)));
         }
         kids.push(
           h("select", { title: pr ? "Font of the highlighted part" : "Font", onchange: e => {
