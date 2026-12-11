@@ -16,6 +16,13 @@ const pick = (v, list, d) => (list.includes(v) ? v : d);
 const num = (v, min, max, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 const numf = (v, min, max, d) => { const n = Math.round(Number(v) * 10) / 10; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 const num2 = (v, min, max, d) => { const n = Math.round(Number(v) * 100) / 100; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
+/** Moved corners: 8 numbers (each corner may go a little outside the box), or null when they're where they started. */
+function cleanQuad(q) {
+  if (!Array.isArray(q) || q.length !== 8) return null;
+  const v = q.map(n => Math.round(Math.max(-3, Math.min(4, Number(n) || 0)) * 10000) / 10000);
+  const plain = [0, 0, 1, 0, 1, 1, 0, 1];
+  return v.every((n, i) => Math.abs(n - plain[i]) < 0.0005) ? null : v;
+}
 const CUSTOM_FONT = /^c:\d{1,9}$/;
 const FONTS = ["sans", "serif", "condensed", "mono", "script", "anton", "bebas", "oswald", "archivo", "slab", "abril", "bungee", "titan", "luckiest", "bangers", "righteous", "lobster", "pacifico", "marker"];
 // (several scenes can share one design, so a little more room than one screenful needs)
@@ -195,6 +202,12 @@ function sanitizeLayers(input, checkImage) {
       y: free ? num2(b.y, -300, 200, 0) : null,
       // Width in % of the screen (0 = as wide as the text).
       w: numf(b.w, 0, kind === "shape" || kind === "video" ? 400 : 100, kind === "image" ? 30 : kind === "shape" ? 18 : kind === "widget" ? 30 : kind === "video" ? 40 : 0),
+      // Pictures stretched out of shape: their own height (in % of the screen width, like w; 0 = keep the picture's shape).
+      ...(kind === "image" && Number(b.h) > 0 ? { h: numf(b.h, 0.5, 400, 0) } : {}),
+      // Text stretched wider (> 1) or narrower (< 1) than its font.
+      ...(kind === "text" && Number(b.sx) > 0 && Math.abs(Number(b.sx) - 1) > 0.005 ? { sx: Math.round(numf(b.sx, 0.1, 10, 1) * 1000) / 1000 } : {}),
+      // Shapes and pictures with moved corners: [x, y] × 4 (top-left, top-right, bottom-right, bottom-left) as fractions of the box.
+      ...((kind === "image" || kind === "shape") && cleanQuad(b.quad) ? { quad: cleanQuad(b.quad) } : {}),
       // Widgets: their box's height (in % of the screen width, like w).
       ...(kind === "widget" ? { h: numf(b.h, 2, 100, 17) } : {}),
       // Videos: their box (h in % of the screen width, like w), how they fill it, and sound (TV only; one video at a time).

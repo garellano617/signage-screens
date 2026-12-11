@@ -1340,6 +1340,8 @@ const snapH = v => Math.round(v * 2) / 2;
  * Toolbar for the selected item, side panel (media, text, specials, effects, video), live preview you can drag text
  * and pictures on, and a timeline with one track per layer. Text and picture bars can be moved to set when they show.
  */
+/** A text stretched wider / narrower keeps its stretch while it's dragged (no other transform when placed by hand). */
+const tfOf = b => b && b.kind === "text" && b.sx && Math.abs(b.sx - 1) > 0.005 ? "scaleX(" + b.sx + ")" : "none";
 async function renderLayers(main, id, kind) {
   const isCh = kind === "channel", isSlide = kind === "slide", isWall = kind === "wall";
   const path = (isCh ? "/channels/" : isSlide ? "/slides/" : isWall ? "/walls/" : "/screens/") + id;
@@ -1545,7 +1547,7 @@ async function renderLayers(main, id, kind) {
           m.b.y = Math.round((m.y0 + ddy) * 100) / 100;
           m.n.className = m.n.className.replace(/\bso-pos-\S+/, "").trim();
           m.n.classList.add("so-free");
-          Object.assign(m.n.style, { left: m.b.x + "%", top: m.b.y + "%", right: "auto", bottom: "auto", transform: "none" });
+          Object.assign(m.n.style, { left: m.b.x + "%", top: m.b.y + "%", right: "auto", bottom: "auto", transform: tfOf(m.b), transformOrigin: "0 0" });
         });
       };
       const up = () => {
@@ -1988,7 +1990,51 @@ async function renderLayers(main, id, kind) {
   }
 
   // ---------- resize handles on the selected text or picture ----------
+  // freeStretch: like holding Shift (for phones): width and height change separately.
+  // cornerMode: shapes and pictures show a dot on each corner that moves on its own (to reshape them).
+  let freeStretch = false, cornerMode = false;
   const frame = h("div", { class: "ed-frame", hidden: true });
+  const PLAIN_QUAD = [0, 0, 1, 0, 1, 1, 0, 1];
+  const quadDots = [0, 1, 2, 3].map(k => h("span", { class: "ed-q", title: "Drag this corner to reshape", onpointerdown: e => quadDrag(e, k) }));
+  const quadBox = h("div", { class: "ed-quad", hidden: true }, ...quadDots);
+  /** Where a corner of the box (u, v as fractions) shows on the screen, with the shape's turn. */
+  function quadPoint(r, b, u, v) {
+    const W = r.width, H = r.height, a = (b.kind === "shape" && b.rot ? b.rot : 0) * Math.PI / 180;
+    const px = u * W - W / 2, py = v * H - H / 2;
+    return [r.left + W / 2 + px * Math.cos(a) - py * Math.sin(a), r.top + H / 2 + px * Math.sin(a) + py * Math.cos(a)];
+  }
+  function placeQuad() {
+    const host = preview.parentNode, b = isSel("block") ? L.text.blocks[sel.i] : null, node = b && blockNodes[sel.i];
+    const on = cornerMode && b && (b.kind === "shape" || b.kind === "image") && !b.pin && !b.locked && multi.size < 2 && node;
+    if (!on || !host) { quadBox.hidden = true; return; }
+    if (quadBox.parentNode !== host) host.append(quadBox);
+    const r = node.getBoundingClientRect(), hb = host.getBoundingClientRect(), q = b.quad || PLAIN_QUAD;
+    quadBox.hidden = false;
+    quadDots.forEach((d, k) => { const [x, y] = quadPoint(r, b, q[k * 2], q[k * 2 + 1]); d.style.left = (x - hb.left) + "px"; d.style.top = (y - hb.top) + "px"; });
+  }
+  function quadDrag(e, k) {
+    e.preventDefault(); e.stopPropagation(); unfocus();
+    const b = L.text.blocks[sel.i], node = blockNodes[sel.i];
+    if (!b || !node) return;
+    const r = node.getBoundingClientRect(), a = -(b.kind === "shape" && b.rot ? b.rot : 0) * Math.PI / 180;
+    const start = (b.quad || PLAIN_QUAD).slice();
+    let moved = false;
+    const mv = ev => {
+      // Back into the box's own (unturned) frame, as fractions of its width and height.
+      const px = ev.clientX - (r.left + r.width / 2), py = ev.clientY - (r.top + r.height / 2);
+      let u = (px * Math.cos(a) - py * Math.sin(a)) / r.width + 0.5, v = (px * Math.sin(a) + py * Math.cos(a)) / r.height + 0.5;
+      // A little pull back to the corner's own spot (so it's easy to put back).
+      if (Math.abs(u - PLAIN_QUAD[k * 2]) < 0.02 && Math.abs(v - PLAIN_QUAD[k * 2 + 1]) < 0.02) { u = PLAIN_QUAD[k * 2]; v = PLAIN_QUAD[k * 2 + 1]; }
+      const q = start.slice(); q[k * 2] = Math.round(clampN(u, -3, 4) * 10000) / 10000; q[k * 2 + 1] = Math.round(clampN(v, -3, 4) * 10000) / 10000;
+      b.quad = q; moved = true;
+      SignageOverlay.applyWarp(node, b); placeQuad();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
+      if (moved) { if (b.quad && b.quad.every((n, j) => Math.abs(n - PLAIN_QUAD[j]) < 0.0005)) delete b.quad; change(); drawToolbar(); }
+    };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+  }
   const HANDLES = [["nw", -1, -1], ["ne", 1, -1], ["sw", -1, 1], ["se", 1, 1], ["w", -1, 0], ["e", 1, 0], ["n", 0, -1], ["s", 0, 1]];
   HANDLES.forEach(([k, dx, dy]) => frame.append(h("span", { class: "ed-h ed-h-" + k, title: dx && dy ? "Drag to resize" : dx ? "Drag to change the width" : "Drag to change the height",
     onpointerdown: e => resizeDrag(e, dx, dy) })));
@@ -2049,8 +2095,11 @@ async function renderLayers(main, id, kind) {
       Object.assign(frame.style, { left: (r.left - box.left) + "px", top: (r.top - box.top) + "px", width: (r.right - r.left) + "px", height: (r.bottom - r.top) + "px" });
       frame.classList.toggle("text", !group && L.text.blocks[sel.i].kind === "text");
       frame.classList.toggle("shape", !group && L.text.blocks[sel.i].kind === "shape");
-      frame.classList.toggle("box", !group && (L.text.blocks[sel.i].kind === "widget" || L.text.blocks[sel.i].kind === "video"));
+      frame.classList.toggle("box", !group && (L.text.blocks[sel.i].kind === "widget" || L.text.blocks[sel.i].kind === "video" || L.text.blocks[sel.i].kind === "image"));
     }
+    // Moving corners: the corner dots take over from the resize handles.
+    placeQuad();
+    frame.classList.toggle("corners", !quadBox.hidden);
     // Keep following it while it's selected (it can animate, the timeline can hide it, the page can resize).
     if (node) frameRaf = requestAnimationFrame(placeFrame);
   }
@@ -2079,7 +2128,9 @@ async function renderLayers(main, id, kind) {
     const boxy = b.kind === "shape" || b.kind === "widget" || b.kind === "video";
     const w0 = boxy ? 0 : b.w || 0;
     // Sizes when the drag started (every move scales from these, not from the last move).
-    const sw0 = b.w || r.width / unit, sh0 = b.h || r.height / unit, iw0 = b.w || r.width / unit;
+    const sw0 = b.w || r.width / unit, sh0 = b.h || r.height / unit, iw0 = b.w || r.width / unit, ih0 = b.h || r.height / unit;
+    // A stretched text's own size before the drag (r is already stretched).
+    const sx0 = b.sx || 1;
     node.className = node.className.replace(/\bso-pos-\S+/, "").trim();
     node.classList.add("so-free");
     let moved = false;
@@ -2088,11 +2139,31 @@ async function renderLayers(main, id, kind) {
       if (!moved && Math.abs(d) < 2 && Math.abs(dv) < 2) return;
       moved = true;
       const f = dx && dy ? cornerFactor(ev, r, dx, dy, sx, sy, boxy ? 10 : 14) : 1;
-      if (boxy) {
+      // Shift held (or "Free stretch" on): width and height change separately, so it can be stretched out of shape.
+      const loose = ev.shiftKey || freeStretch;
+      const fx = clampN((r.width + d) / Math.max(1, r.width), 0.02, 40), fy = clampN((r.height + dv) / Math.max(1, r.height), 0.02, 40);
+      if (b.kind === "image" && (loose || b.h || !dx || !dy)) {
+        // Pictures: Shift + corner or a side handle stretches; a stretched picture keeps its stretch when a corner resizes it.
+        const k = dx && dy && !loose ? f : 1;
+        b.w = Math.round(clampN(iw0 * (dx ? (k !== 1 ? k : fx) : 1), 1, 100) * 100) / 100;
+        b.h = Math.round(clampN(ih0 * (dy ? (k !== 1 ? k : fy) : 1), 0.5, 400) * 100) / 100;
+        node.style.width = b.w + "em"; node.style.height = b.h + "em"; node.classList.add("so-hfix");
+        const im = node.querySelector("img"); if (im) { im.style.height = "100%"; im.style.objectFit = "fill"; }
+      } else if (b.kind === "text" && loose && dx) {
+        // Text: Shift + corner sets the height (text size) and how wide the letters are; Shift + side only how wide.
+        const fv = dy ? fy : 1;
+        b.fs = Math.round(clampN(fs0 * fv, 0.5, 30) * 10) / 10;
+        b.sx = Math.round(clampN(sx0 * fx / (b.fs / fs0), 0.1, 10) * 1000) / 1000;
+        if (Math.abs(b.sx - 1) < 0.01) delete b.sx;
+        node.style.fontSize = b.fs + "em";
+        if (w0) { b.w = Math.round(clampN(w0 * (b.fs / fs0), 3, 100) * 10) / 10; node.style.width = (b.w * unit) + "px"; }
+        node.dataset.sx = b.sx ? "scaleX(" + b.sx + ") " : "";
+      } else if (boxy) {
         // Shapes and widgets: corners keep the shape, sides stretch the width, top / bottom the height (all in % of the screen width).
         // Never thinner than about 8 px on the screen, so it can't disappear.
         const minW = 8 / unit;
-        if (dx && dy) { b.w = sw0 * f; b.h = sh0 * f; }
+        if (dx && dy && loose) { b.w = Math.max(minW, sw0 * fx); b.h = Math.max(minW, sh0 * fy); }
+        else if (dx && dy) { b.w = sw0 * f; b.h = sh0 * f; }
         else if (dx) b.w = Math.max(minW, (r.width + d) / unit);
         else b.h = Math.max(b.shape === "line" ? 2 / unit : minW, (r.height + dv) / unit);
         b.w = Math.round(clampN(b.w, 0.3, 400) * 100) / 100; b.h = Math.round(clampN(b.h, 0.1, 400) * 100) / 100;
@@ -2113,7 +2184,7 @@ async function renderLayers(main, id, kind) {
       const nr = node.getBoundingClientRect();
       b.x = Math.round((dx < 0 ? right - nr.width / box.width * 100 : x0) * 10) / 10;
       b.y = Math.round((dy < 0 ? bottom - nr.height / box.height * 100 : y0) * 10) / 10;
-      Object.assign(node.style, { left: b.x + "%", top: b.y + "%", right: "auto", bottom: "auto", transform: "none" });
+      Object.assign(node.style, { left: b.x + "%", top: b.y + "%", right: "auto", bottom: "auto", transform: tfOf(b), transformOrigin: "0 0" });
     };
     const up = () => {
       window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
@@ -2154,7 +2225,7 @@ async function renderLayers(main, id, kind) {
         // Same spot inside the group, scaled from the fixed corner.
         b.x = Math.round(((ax + (r.left - ax) * f) - box.left) / box.width * 1000) / 10;
         b.y = Math.round(((ay + (r.top - ay) * f) - box.top) / box.height * 1000) / 10;
-        Object.assign(n.style, { left: b.x + "%", top: b.y + "%", right: "auto", bottom: "auto", transform: "none" });
+        Object.assign(n.style, { left: b.x + "%", top: b.y + "%", right: "auto", bottom: "auto", transform: tfOf(b), transformOrigin: "0 0" });
       });
     };
     const up = () => {
@@ -2418,7 +2489,7 @@ async function renderLayers(main, id, kind) {
     it.b.x = Math.round(x * 100) / 100; it.b.y = Math.round(y * 100) / 100;
     it.n.className = it.n.className.replace(/\bso-pos-\S+/, "").trim();
     it.n.classList.add("so-free");
-    Object.assign(it.n.style, { left: it.b.x + "%", top: it.b.y + "%", right: "auto", bottom: "auto", transform: "none" });
+    Object.assign(it.n.style, { left: it.b.x + "%", top: it.b.y + "%", right: "auto", bottom: "auto", transform: tfOf(it.b), transformOrigin: "0 0" });
   }
   /**
    * Line up the selected items. One item (or a locked group): inside the column / row box it sits in (or the margins,
@@ -2818,6 +2889,21 @@ async function renderLayers(main, id, kind) {
           tbBtn("⤓", false, () => restack("back"), "Send to back (under everything)")),
         tbBtn("Duplicate", false, duplicateSel, "Duplicate (" + key("Ctrl+D") + ")"),
         h("button", { type: "button", class: "small danger", onclick: () => removeBlock(i) }, "Delete"));
+      // Stretching and reshaping.
+      if (!b.pin) {
+        const stretched = !!(b.sx || (b.kind === "image" && b.h) || b.quad);
+        kids.push(h("span", { class: "tb-group", title: "Stretch and reshape" },
+          tbBtn("⇔ Free stretch", freeStretch, () => { freeStretch = !freeStretch; drawToolbar(); if (freeStretch) toast("Free stretch on: corners change the width and height separately. On a keyboard you can also hold Shift while dragging a corner."); },
+            "Corners change the width and height separately (same as holding Shift while you drag a corner)"),
+          b.kind === "shape" || b.kind === "image" ? tbBtn("◇ Move corners", cornerMode, () => {
+            cornerMode = !cornerMode; drawToolbar(); placeFrame();
+            if (cornerMode) toast("Drag any corner dot to reshape it. Tap ◇ Move corners again when you're done.");
+          }, "Drag each corner on its own to reshape it (slant, taper, perspective)") : null,
+          stretched ? tbBtn("↺ Reset shape", false, () => {
+            delete b.sx; delete b.quad; if (b.kind === "image") delete b.h;
+            change(); drawToolbar(); toast("Back to its normal shape.");
+          }, "Undo stretching and moved corners") : null));
+      }
     } else if (isSel("video")) {
       kids.push(h("strong", { class: "small" }, "Video layer"), sw(L.video.enabled, v => { L.video.enabled = v; drawVideo(true); change(); }),
         field("", h("select", { onchange: e => { L.video.region = e.target.value; drawVideo(true); change(); } }, opts(REGION_LABELS, L.video.region))));
@@ -2827,7 +2913,7 @@ async function renderLayers(main, id, kind) {
       kids.push(h("strong", { class: "small" }, names[sel.type]), sw(obj.enabled, v => { obj.enabled = v; if (v && sel.type === "ticker") L.text.enabled = true; change(); drawSide(); }),
         h("span", { class: "small muted" }, "Settings are in the panel on the left."));
     } else {
-      kids.push(h("span", { class: "small muted" }, "Click something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize. Click again to pick what's underneath."), h("span", { class: "small muted" }, "Double-click a text to type on it"));
+      kids.push(h("span", { class: "small muted" }, "Click something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize (hold Shift to stretch the width and height separately). Click again to pick what's underneath."), h("span", { class: "small muted" }, "Double-click a text to type on it"));
     }
     toolbar.replaceChildren(...kids.filter(k => k != null && k !== false));
   }

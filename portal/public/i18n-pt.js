@@ -190,3 +190,18 @@ Object.assign(window.I18N_PT.exact, {
 });
 window.I18N_PT.patterns.push(["Font added: {0}", "Fonte adicionada: {0}"], ["Added {0} fonts.", "{0} fontes adicionadas."], ["Delete the font “{0}”?", "Excluir a fonte “{0}”?"],
   ["\"{0}\" isn't a font file. Use TTF, OTF, WOFF or WOFF2.", "\"{0}\" não é um arquivo de fonte. Use TTF, OTF, WOFF ou WOFF2."], ["\"{0}\" isn't a working font file.", "\"{0}\" não é um arquivo de fonte válido."]);
+
+Object.assign(window.I18N_PT.exact, {
+  "Click something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize (hold Shift to stretch the width and height separately). Click again to pick what's underneath.": "Clique em algo na tela ou numa barra da linha do tempo para editar. Arraste textos e imagens para mover e os pontos dos cantos para redimensionar (segure Shift para esticar a largura e a altura separadamente). Clique de novo para escolher o que está embaixo.",
+  "Stretch and reshape": "Esticar e deformar",
+  "⇔ Free stretch": "⇔ Esticar livre",
+  "Corners change the width and height separately (same as holding Shift while you drag a corner)": "Os cantos mudam a largura e a altura separadamente (igual a segurar Shift ao arrastar um canto)",
+  "Free stretch on: corners change the width and height separately. On a keyboard you can also hold Shift while dragging a corner.": "Esticar livre ligado: os cantos mudam a largura e a altura separadamente. No teclado você também pode segurar Shift ao arrastar um canto.",
+  "◇ Move corners": "◇ Mover cantos",
+  "Drag each corner on its own to reshape it (slant, taper, perspective)": "Arraste cada canto separadamente para mudar a forma (inclinar, afunilar, perspectiva)",
+  "Drag any corner dot to reshape it. Tap ◇ Move corners again when you're done.": "Arraste qualquer ponto de canto para mudar a forma. Toque em ◇ Mover cantos de novo quando terminar.",
+  "Drag this corner to reshape": "Arraste este canto para mudar a forma",
+  "↺ Reset shape": "↺ Restaurar forma",
+  "Undo stretching and moved corners": "Desfazer o esticado e os cantos movidos",
+  "Back to its normal shape.": "De volta à forma normal."
+});

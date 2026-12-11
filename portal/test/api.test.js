@@ -2074,3 +2074,21 @@ test("uploaded fonts: per client and global, used by text, sent to the TV, gone 
   await call("DELETE", "/api/fonts/" + g.id);
   await call("DELETE", "/api/customers/" + A.id); await call("DELETE", "/api/customers/" + B.id);
 });
+
+test("stretch and moved corners: text sx, picture height and corners are kept and cleaned", () => {
+  const { sanitizeLayers } = require("../src/layers");
+  const out = sanitizeLayers({ text: { enabled: true, blocks: [
+    { kind: "text", text: "Wide", sx: 2.5 }, { kind: "text", text: "Normal", sx: 1 }, { kind: "text", text: "Too", sx: 99 },
+    { kind: "shape", shape: "star", quad: [0, 0, 1, 0.25, 1, 1, 0.1, 1] }, { kind: "shape", shape: "star", quad: [0, 0, 1, 0, 1, 1, 0, 1] },
+    { kind: "shape", shape: "star", quad: [0, 0, 1] }, { kind: "image", mediaId: 5, h: 14, quad: [0, 0, 9, 0, 1, 1, 0, -9] },
+    { kind: "text", text: "No corners on text", quad: [0, 0, 1, 0.2, 1, 1, 0, 1] }] } }, () => true).text.blocks;
+  assert.equal(out[0].sx, 2.5);
+  assert.equal(out[1].sx, undefined, "1 = not stretched");
+  assert.equal(out[2].sx, 10, "at most 10× wider");
+  assert.deepEqual(out[3].quad, [0, 0, 1, 0.25, 1, 1, 0.1, 1]);
+  assert.equal(out[4].quad, undefined, "corners where they started = no corners");
+  assert.equal(out[5].quad, undefined, "8 numbers only");
+  assert.equal(out[6].h, 14);
+  assert.deepEqual(out[6].quad, [0, 0, 4, 0, 1, 1, 0, -3], "corners stay near the box");
+  assert.equal(out[7].quad, undefined, "only shapes and pictures");
+});

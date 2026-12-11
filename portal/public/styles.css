@@ -760,3 +760,11 @@ dialog.fonts-dlg { width: min(620px, calc(100vw - 24px)); }
 .font-sample { flex: 1; min-width: 0; font-size: 1.35rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .font-acts { display: flex; gap: .3rem; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 560px) { .font-row { flex-wrap: wrap; } .font-sample { flex-basis: 100%; } .font-acts { margin-left: auto; } }
+
+/* Stretch & reshape: corner dots that move on their own (designer → ◇ Move corners) */
+.ed-quad { position: absolute; inset: 0; pointer-events: none; z-index: 21; }
+.ed-quad[hidden] { display: none; }
+.ed-q { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; background: #f59e0b; border: 2px solid #fff; transform: rotate(45deg); pointer-events: auto; touch-action: none; cursor: move; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+@media (pointer: coarse) { .ed-q { width: 26px; height: 26px; margin: -13px 0 0 -13px; } }
+.ed-frame.corners .ed-h, .ed-frame.corners .ed-rot { display: none !important; }
+.ed-frame.corners { outline-style: dotted; }

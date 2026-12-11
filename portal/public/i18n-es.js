@@ -207,3 +207,18 @@ Object.assign(window.I18N_ES.exact, {
 });
 window.I18N_ES.patterns.push(["Font added: {0}", "Fuente agregada: {0}"], ["Added {0} fonts.", "Se agregaron {0} fuentes."], ["Delete the font “{0}”?", "¿Eliminar la fuente “{0}”?"],
   ["\"{0}\" isn't a font file. Use TTF, OTF, WOFF or WOFF2.", "\"{0}\" no es un archivo de fuente. Usa TTF, OTF, WOFF o WOFF2."], ["\"{0}\" isn't a working font file.", "\"{0}\" no es un archivo de fuente válido."]);
+
+Object.assign(window.I18N_ES.exact, {
+  "Click something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize (hold Shift to stretch the width and height separately). Click again to pick what's underneath.": "Haz clic en algo de la pantalla o en una barra de la línea de tiempo para editarlo. Arrastra textos e imágenes para moverlos y los puntos de las esquinas para cambiar el tamaño (mantén Shift para estirar el ancho y el alto por separado). Haz clic otra vez para elegir lo que está debajo.",
+  "Stretch and reshape": "Estirar y deformar",
+  "⇔ Free stretch": "⇔ Estirar libre",
+  "Corners change the width and height separately (same as holding Shift while you drag a corner)": "Las esquinas cambian el ancho y el alto por separado (igual que mantener Shift al arrastrar una esquina)",
+  "Free stretch on: corners change the width and height separately. On a keyboard you can also hold Shift while dragging a corner.": "Estirar libre activado: las esquinas cambian el ancho y el alto por separado. Con teclado también puedes mantener Shift al arrastrar una esquina.",
+  "◇ Move corners": "◇ Mover esquinas",
+  "Drag each corner on its own to reshape it (slant, taper, perspective)": "Arrastra cada esquina por separado para cambiar la forma (inclinar, estrechar, perspectiva)",
+  "Drag any corner dot to reshape it. Tap ◇ Move corners again when you're done.": "Arrastra cualquier punto de esquina para cambiar la forma. Toca ◇ Mover esquinas otra vez cuando termines.",
+  "Drag this corner to reshape": "Arrastra esta esquina para cambiar la forma",
+  "↺ Reset shape": "↺ Restablecer forma",
+  "Undo stretching and moved corners": "Quitar el estirado y las esquinas movidas",
+  "Back to its normal shape.": "De vuelta a su forma normal."
+});

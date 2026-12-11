@@ -106,6 +106,47 @@
       sh[1].replace(/\/>/g, ' vector-effect="non-scaling-stroke"/>') + '</g></svg>';
   }
 
+  // Moved corners (shapes and pictures): b.quad = [x, y] of the top-left, top-right, bottom-right and bottom-left
+  // corners, as fractions of the box (0..1 = the box itself). Drawn with a perspective transform (like pinning the
+  // corners of a printed picture to new spots). Works out the numbers in pixels, so it's redone when the box changes size.
+  function quadOn(b) { return (b.kind === "shape" || b.kind === "image") && b.quad && b.quad.length === 8; }
+  function warpMatrix(q, W, H) {
+    var x0 = q[0] * W, y0 = q[1] * H, x1 = q[2] * W, y1 = q[3] * H, x2 = q[4] * W, y2 = q[5] * H, x3 = q[6] * W, y3 = q[7] * H;
+    var dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+    var a, b, c = x0, d, e, f = y0, g = 0, h = 0, det = dx1 * dy2 - dx2 * dy1;
+    if ((Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9) && Math.abs(det) > 1e-9) {
+      g = (dx3 * dy2 - dx2 * dy3) / det; h = (dx1 * dy3 - dx3 * dy1) / det;
+    }
+    a = x1 - x0 + g * x1; b = x3 - x0 + h * x3; d = y1 - y0 + g * y1; e = y3 - y0 + h * y3;
+    // From the unit square to the box's own pixels.
+    a /= W; d /= W; g /= W; b /= H; e /= H; h /= H;
+    var n = function (v) { return Math.abs(v) < 1e-12 ? 0 : +v.toFixed(10); };
+    return "matrix3d(" + [n(a), n(d), 0, n(g), n(b), n(e), 0, n(h), 0, 0, 1, 0, n(c), n(f), 0, 1].join(",") + ")";
+  }
+  function applyWarp(t, b) {
+    var child = t.firstElementChild;
+    if (!child) return;
+    var rot = b.kind === "shape" && b.rot ? b.rot : 0;
+    var W = t.offsetWidth, H = t.offsetHeight;
+    if (!quadOn(b) || !W || !H) {
+      child.style.transformOrigin = ""; child.style.transform = rot ? "rotate(" + rot + "deg)" : "";
+      return;
+    }
+    child.style.transformOrigin = "0 0";
+    child.style.transform = (rot ? "translate(" + W / 2 + "px," + H / 2 + "px) rotate(" + rot + "deg) translate(" + -W / 2 + "px," + -H / 2 + "px) " : "") + warpMatrix(b.quad, W, H);
+  }
+  /** Keeps the moved corners right as the box changes size (pictures loading, the window or the preview changing size). */
+  function watchWarp(t, b, cleanups) {
+    if (!quadOn(b)) return;
+    var redo = function () { applyWarp(t, b); };
+    setTimeout(redo, 0);
+    var im = t.querySelector("img"); if (im) im.addEventListener("load", redo);
+    if (global.ResizeObserver) { var ro = new ResizeObserver(redo); ro.observe(t); cleanups.push(function () { ro.disconnect(); }); }
+    else { global.addEventListener("resize", redo); cleanups.push(function () { global.removeEventListener("resize", redo); }); }
+  }
+  /** Text stretched wider or narrower (b.sx, 1 = normal): a horizontal scale on top of where it sits. */
+  function stretchOf(b) { return b.kind === "text" && b.sx && Math.abs(b.sx - 1) > 0.005 ? "scaleX(" + b.sx + ") " : ""; }
+
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -434,6 +475,8 @@
           im.src = src; im.alt = "";
           t.appendChild(im);
           t.style.width = (b.w || 30) + "em";
+          // Stretched: its own height too (the picture fills the box, not keeping its shape).
+          if (b.h) { t.style.height = b.h + "em"; t.className += " so-hfix"; im.style.height = "100%"; im.style.objectFit = "fill"; }
         } else {
           fillText(t, b);
           t.style.fontSize = (b.fs || SIZE[b.size] || SIZE.m) + "em";
@@ -457,10 +500,13 @@
           if (/^top/.test(b.position)) avoid(t, "top", 4);
         }
         var from = cycle ? b.from || 0 : 0, to = cycle ? b.to || cycle : 0;
-        timed.push({ node: t, track: b.track || 0, from: from, to: to, base: free ? "" : (POS_TRANSFORM[b.position] || ""),
+        var sxT = stretchOf(b);
+        if (sxT) { t.style.transformOrigin = free ? "0 0" : ""; t.style.transform = (free ? "" : (POS_TRANSFORM[b.position] || "")) + sxT; t.dataset.sx = sxT; }
+        timed.push({ node: t, track: b.track || 0, from: from, to: to, base: (free ? "" : (POS_TRANSFORM[b.position] || "")) + sxT,
           timed: !!(cycle && (b.from || b.to)), inT: b.enter || "none", outT: cycle ? b.exit || "none" : "none",
           dIn: b.enter && b.enter !== "none" ? b.td || 1 : 0, dOut: cycle && b.exit && b.exit !== "none" ? b.td || 1 : 0, last: "" });
         root.appendChild(t);
+        watchWarp(t, b, cleanups);
         if (opts.onBlock) opts.onBlock(t, b, i);
       });
       // Videos: start playing; on a video wall (opts.now = the portal's clock) every TV keeps the same moment of the video.
@@ -525,7 +571,7 @@
             var st = x.node.style;
             if (!vis) { st.visibility = "hidden"; return; }
             st.visibility = "";
-            var base = x.node.classList.contains("so-free") ? "" : x.base;
+            var base = x.node.classList.contains("so-free") ? (x.node.dataset.sx || "") : x.base;
             var m = motion(kind, q, out, W, H);
             st.opacity = m.o === 1 ? "" : String(m.o);
             st.transform = m.t ? base + m.t : base;
@@ -1674,5 +1720,5 @@
     return function () { cancelAnimationFrame(raf); global.removeEventListener("resize", onResize); if (ro) ro.disconnect(); };
   }
 
-  global.SignageOverlay = { useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg };
+  global.SignageOverlay = { applyWarp: applyWarp, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg };
 })(window);

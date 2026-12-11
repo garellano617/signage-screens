@@ -100,3 +100,5 @@
 /* A video played by the TV's own video player: the box is see-through so it shows from underneath. */
 .so-videobox.so-native { background: transparent; }
 .so-under { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+/* A stretched picture (its own height): the picture and its effects wrapper fill the box. */
+.so-image.so-hfix .so-fx-in { height: 100%; }
