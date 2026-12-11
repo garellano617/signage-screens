@@ -2638,7 +2638,7 @@ async function renderLayers(main, id, kind) {
   const zoomBox = h("div", { class: "ed-zoom" }, canvas);
 
   // ---------- drag a box to select several ----------
-  // Press on an empty part of the design (or on a pinned background) and drag: everything fully inside the box
+  // Press on an empty part of the design (or on a pinned background) and drag: everything the box touches (even partly)
   // gets selected, ready for "🔒 Group". Mouse: just drag. Touch: hold still a moment first (a quick swipe still scrolls).
   // Shift / Ctrl adds to what is already selected.
   const marquee = h("div", { class: "ed-marquee", hidden: true });
@@ -2702,12 +2702,12 @@ async function renderLayers(main, id, kind) {
     const b = boxSel;
     boxStop();
     if (!b.active || ev.type === "pointercancel") return;
-    const x1 = Math.min(b.sx, b.x) - 2, x2 = Math.max(b.sx, b.x) + 2, y1 = Math.min(b.sy, b.y) - 2, y2 = Math.max(b.sy, b.y) + 2;
+    const x1 = Math.min(b.sx, b.x), x2 = Math.max(b.sx, b.x), y1 = Math.min(b.sy, b.y), y2 = Math.max(b.sy, b.y);
     const picked = L.text.blocks.filter((x, i) => {
       const n = blockNodes[i];
       if (!n || x.pin || sceneLockedB(x) || getComputedStyle(n).visibility === "hidden") return false;
       const r = n.getBoundingClientRect();
-      return r.width > 0 && r.left >= x1 && r.right <= x2 && r.top >= y1 && r.bottom <= y2;
+      return r.width > 0 && r.right > x1 && r.left < x2 && r.bottom > y1 && r.top < y2;
     });
     selectMany(picked, b.add ? b.prev : []);
   }
