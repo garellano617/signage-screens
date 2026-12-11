@@ -110,6 +110,14 @@ class Overlay(private val activity: Activity, private val host: FrameLayout, pri
         wv.addJavascriptInterface(object {
             @JavascriptInterface
             fun videos(json: String) { activity.runOnUiThread { if (web === wv) nativeVideos.update(json) } }
+            /** An uploaded font's downloaded file, as base64 (a file:// page can't load fonts from other files). */
+            @JavascriptInterface
+            fun font(key: String): String {
+                if (!Regex("^[A-Za-z0-9]{1,80}\\.(woff2|woff|ttf|otf)$").matches(key)) return ""
+                val f = java.io.File(cache.dir, key)
+                if (!f.isFile || f.length() > 15L * 1024 * 1024) return ""
+                return runCatching { android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP) }.getOrDefault("")
+            }
         }, "SignageNative")
         wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
@@ -148,6 +156,11 @@ class Overlay(private val activity: Activity, private val host: FrameLayout, pri
             layers.optJSONObject("specials")?.optJSONArray("items")?.forEachObject { localize(it) }
             layers.optJSONObject("text")?.optJSONArray("blocks")?.forEachObject { localize(it) }
             layers.optJSONObject("effects")?.let { localize(it); it.optJSONArray("items")?.forEachObject { e -> localize(e) } }
+            // Uploaded fonts: the page asks for the downloaded file by its name (SignageNative.font).
+            layers.optJSONArray("fonts")?.forEachObject { f ->
+                val item = Config.fontItem(f)
+                if (cache.isReady(item)) f.put("localKey", cache.key(item))
+            }
         }
     }
 }

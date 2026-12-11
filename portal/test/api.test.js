@@ -2014,3 +2014,63 @@ test("AI picture editing: sends the picture, cleans the answer, counts toward th
   await call("DELETE", "/api/customers/" + c.body.id);
   scopeId = null;
 });
+
+test("uploaded fonts: per client and global, used by text, sent to the TV, gone when deleted", async () => {
+  const fsx = require("node:fs"), pathx = require("node:path");
+  const { get } = require("../src/db");
+  cookie = ""; scopeId = null;
+  await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
+  const A = (await call("POST", "/api/customers", { name: "Font Shop A" })).body, B = (await call("POST", "/api/customers", { name: "Font Shop B" })).body;
+  const woff2 = fsx.readFileSync(pathx.join(__dirname, "../public/overlay/fonts/lobster.woff2"));
+  const form = (name, bytes) => { const fd = new FormData(); fd.append("files", new Blob([bytes]), name); return fd; };
+  scopeId = A.id;
+  assert.equal((await call("POST", "/api/fonts", form("logo.png", woff2))).status, 400, "only font file names");
+  assert.equal((await call("POST", "/api/fonts", form("fake.ttf", Buffer.from("not a font at all")))).status, 400, "only real fonts");
+  const up = await call("POST", "/api/fonts", form("Brand_Script.woff2", woff2));
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  const f = up.body[0];
+  assert.equal(f.name, "Brand Script");
+  assert.equal(f.value, "c:" + f.id);
+  assert.equal(f.global, false);
+  assert.equal((await call("POST", "/api/fonts", form("again.woff2", woff2))).body[0].reused, true, "same file isn't stored twice");
+  assert.equal((await fetch(base + f.src)).status, 200, "font file served");
+  assert.deepEqual((await call("GET", "/api/fonts")).body.map(x => x.id), [f.id]);
+  scopeId = B.id;
+  assert.equal((await call("GET", "/api/fonts")).body.length, 0, "other clients don't see it");
+  assert.equal((await call("DELETE", "/api/fonts/" + f.id)).status, 404);
+  // Used on a screen: the TV's config carries the font; another client's screen can't use it.
+  const plan = async name => (await call("POST", "/api/screens/plan", { name })).body;
+  const textLayers = { text: { enabled: true, cycle: 0, blocks: [{ kind: "text", text: "Hello", font: "c:" + f.id, position: "center" }] } };
+  scopeId = A.id;
+  const sA = await plan("Front A");
+  const put = await call("PUT", "/api/screens/" + sA.id + "/layers", textLayers);
+  assert.ok(put.status < 300, JSON.stringify(put.body));
+  const { buildConfig } = require("../src/playerConfig");
+  let cfg = buildConfig(get("SELECT * FROM screens WHERE id = ?", sA.id));
+  assert.equal(cfg.layers.text.blocks[0].font, "c:" + f.id);
+  assert.deepEqual(cfg.layers.fonts.map(x => [x.id, x.family, x.src]), [[f.id, "SOC " + f.id, f.src]]);
+  assert.ok(cfg.layers.fonts[0].sha256 && cfg.layers.fonts[0].size > 0);
+  scopeId = B.id;
+  const sB = await plan("Front B");
+  await call("PUT", "/api/screens/" + sB.id + "/layers", textLayers);
+  cfg = buildConfig(get("SELECT * FROM screens WHERE id = ?", sB.id));
+  assert.equal(cfg.layers.text.blocks[0].font, "sans", "not theirs: Sans");
+  assert.equal(cfg.layers.fonts, undefined);
+  // Global fonts: only your team's admins upload them; every client can use them.
+  scopeId = null;
+  const g = (await call("POST", "/api/fonts?global=1", form("Shared.ttf", Buffer.concat([Buffer.from([0, 1, 0, 0]), Buffer.alloc(64)])))).body[0];
+  assert.equal(g.global, true);
+  scopeId = B.id;
+  assert.ok((await call("GET", "/api/fonts")).body.some(x => x.id === g.id));
+  // Deleting the font: the text goes back to Sans and the file is removed.
+  scopeId = A.id;
+  assert.equal((await call("PATCH", "/api/fonts/" + f.id, { name: "Brand" })).body.name, "Brand");
+  assert.equal((await call("DELETE", "/api/fonts/" + f.id)).status, 200);
+  cfg = buildConfig(get("SELECT * FROM screens WHERE id = ?", sA.id));
+  assert.equal(cfg.layers.text.blocks[0].font, "sans");
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal((await fetch(base + f.src)).status, 404);
+  scopeId = null;
+  await call("DELETE", "/api/fonts/" + g.id);
+  await call("DELETE", "/api/customers/" + A.id); await call("DELETE", "/api/customers/" + B.id);
+});

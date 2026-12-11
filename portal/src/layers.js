@@ -16,6 +16,7 @@ const pick = (v, list, d) => (list.includes(v) ? v : d);
 const num = (v, min, max, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 const numf = (v, min, max, d) => { const n = Math.round(Number(v) * 10) / 10; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 const num2 = (v, min, max, d) => { const n = Math.round(Number(v) * 100) / 100; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
+const CUSTOM_FONT = /^c:\d{1,9}$/;
 const FONTS = ["sans", "serif", "condensed", "mono", "script", "anton", "bebas", "oswald", "archivo", "slab", "abril", "bungee", "titan", "luckiest", "bangers", "righteous", "lobster", "pacifico", "marker"];
 // (several scenes can share one design, so a little more room than one screenful needs)
 const MAX_BLOCKS = 60;
@@ -212,7 +213,8 @@ function sanitizeLayers(input, checkImage) {
       size: pick(b.size, SIZES, "m"),
       // Font size in % of the screen width (0 = use size).
       fs: numf(b.fs, 0, 30, 0),
-      font: pick(b.font, FONTS, "sans"),
+      // A built-in font, or one the client uploaded ("c:<font id>"; checked when the TV's config is made).
+      font: CUSTOM_FONT.test(String(b.font)) ? String(b.font) : pick(b.font, FONTS, "sans"),
       align: pick(b.align, ["left", "center", "right"], ""),
       bold: !!b.bold,
       italic: !!b.italic,
@@ -349,4 +351,23 @@ function withImages(layers, getMedia, getWidget, getVideo) {
   return out;
 }
 
-module.exports = { applyHolidays, sanitizeHolidays, TEXT_FX, TRANSITIONS, defaultLayers, sanitizeLayers, parseLayers, withImages, attachImage, REGIONS, POSITIONS, SIZES, EFFECTS, SPECIAL_POSITIONS, FONTS };
+/**
+ * Uploaded fonts used by the text: attached as layers.fonts [{ id, family, name, src, sha256, size }] so the TV can download
+ * them. getFont(id) returns the font row if this client may use it; a font that's gone (or not theirs) falls back to Sans.
+ */
+function withFonts(layers, getFont) {
+  const out = layers;
+  const ids = new Set();
+  for (const b of (out.text && out.text.blocks) || []) if (b.kind === "text" && CUSTOM_FONT.test(String(b.font))) ids.add(Number(String(b.font).slice(2)));
+  const fonts = [];
+  for (const id of ids) {
+    const f = getFont(id);
+    if (f) fonts.push({ id: f.id, family: "SOC " + f.id, name: f.name, src: "/media/" + f.file, sha256: f.sha256 || null, size: f.size || 0 });
+  }
+  const ok = new Set(fonts.map(f => "c:" + f.id));
+  out.text.blocks = out.text.blocks.map(b => (b.kind === "text" && CUSTOM_FONT.test(String(b.font)) && !ok.has(b.font) ? { ...b, font: "sans" } : b));
+  if (fonts.length) out.fonts = fonts; else delete out.fonts;
+  return out;
+}
+
+module.exports = { withFonts, CUSTOM_FONT, applyHolidays, sanitizeHolidays, TEXT_FX, TRANSITIONS, defaultLayers, sanitizeLayers, parseLayers, withImages, attachImage, REGIONS, POSITIONS, SIZES, EFFECTS, SPECIAL_POSITIONS, FONTS };

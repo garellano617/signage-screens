@@ -164,3 +164,29 @@ Object.assign(window.I18N_PT.exact, {
   "The AI couldn't handle that picture. Try a smaller JPG or PNG.": "A IA não conseguiu processar essa imagem. Tente um JPG ou PNG menor."
 });
 window.I18N_PT.patterns.push(["{0} AI request(s) left today", "Restam {0} pedido(s) de IA hoje"]);
+Object.assign(window.I18N_PT.exact, {
+  "Your fonts": "Suas fontes",
+  "Global fonts": "Fontes globais",
+  "(deleted font: shows as Sans)": "(fonte excluída: aparece como Sans)",
+  "⬆ Upload or manage fonts…": "⬆ Enviar ou gerenciar fontes…",
+  "⬆ Upload font files": "⬆ Enviar arquivos de fonte",
+  "Uploading…": "Enviando…",
+  "Upload your brand's fonts (TTF, OTF, WOFF or WOFF2, up to 15 MB each). You can pick several files at once, for example the regular and bold of a font. They show in the Font menu, in the preview and on your TVs.": "Envie as fontes da sua marca (TTF, OTF, WOFF ou WOFF2, até 15 MB cada). Você pode escolher vários arquivos de uma vez, por exemplo a normal e a negrito de uma fonte. Elas aparecem no menu Fonte, na prévia e nas suas TVs.",
+  " Global (every client can use it)": " Global (todos os clientes podem usar)",
+  "Only upload fonts you're allowed to use (check the font's license).": "Envie só fontes que você tem permissão de usar (confira a licença da fonte).",
+  "No uploaded fonts yet.": "Nenhuma fonte enviada ainda.",
+  "🌐 Global": "🌐 Global",
+  "Use": "Usar",
+  "Rename font": "Renomear fonte",
+  "Text that uses it will show in Sans instead.": "O texto que a usa aparecerá em Sans.",
+  "Text that uses it will show in Sans instead. It's a global font: every client loses it.": "O texto que a usa aparecerá em Sans. É uma fonte global: todos os clientes a perdem.",
+  "Font deleted.": "Fonte excluída.",
+  "That font was already uploaded.": "Essa fonte já tinha sido enviada.",
+  "Choose a font file (TTF, OTF, WOFF or WOFF2).": "Escolha um arquivo de fonte (TTF, OTF, WOFF ou WOFF2).",
+  "You can keep up to 60 fonts. Delete some first.": "Você pode ter até 60 fontes. Exclua algumas primeiro.",
+  "Only your team's admins can upload global fonts.": "Só os administradores da sua equipe podem enviar fontes globais.",
+  "Only your team's admins can change global fonts.": "Só os administradores da sua equipe podem alterar fontes globais.",
+  "Give the font a name.": "Dê um nome à fonte."
+});
+window.I18N_PT.patterns.push(["Font added: {0}", "Fonte adicionada: {0}"], ["Added {0} fonts.", "{0} fontes adicionadas."], ["Delete the font “{0}”?", "Excluir a fonte “{0}”?"],
+  ["\"{0}\" isn't a font file. Use TTF, OTF, WOFF or WOFF2.", "\"{0}\" não é um arquivo de fonte. Use TTF, OTF, WOFF ou WOFF2."], ["\"{0}\" isn't a working font file.", "\"{0}\" não é um arquivo de fonte válido."]);

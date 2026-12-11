@@ -43,6 +43,31 @@
     marker: "\"SO Permanent Marker\", \"Comic Sans MS\", cursive"
   };
 
+  // Fonts the client uploaded ("c:<id>"): loaded once per page with @font-face. On the TV the file comes from the
+  // app's offline copy (handed over as data, since a file:// page can't load fonts from other files).
+  var fontsAdded = {};
+  function useFonts(list) {
+    (list || []).forEach(function (f) {
+      if (!f || !f.id || fontsAdded[f.id]) return;
+      var src = f.src;
+      try {
+        if (f.localKey && global.SignageNative && global.SignageNative.font) {
+          var b64 = global.SignageNative.font(String(f.localKey));
+          if (b64) src = "data:font/" + (/\.woff2$/i.test(f.localKey) ? "woff2" : /\.woff$/i.test(f.localKey) ? "woff" : /\.otf$/i.test(f.localKey) ? "otf" : "ttf") + ";base64," + b64;
+        }
+      } catch (e) { /* the downloaded copy isn't readable: try the address */ }
+      if (!src || /^\//.test(src) && /^file:/.test(location.protocol)) return; // no copy on the TV yet: Sans for now
+      fontsAdded[f.id] = true;
+      var st = document.createElement("style");
+      st.textContent = "@font-face{font-family:\"SOC " + f.id + "\";src:url(\"" + String(src).replace(/"/g, "%22") + "\");font-display:block}";
+      document.head.appendChild(st);
+    });
+  }
+  function fontStack(v) {
+    var m = /^c:(\d+)$/.exec(String(v || ""));
+    return m ? "\"SOC " + m[1] + "\", " + FONTS.sans : FONTS[v] || FONTS.sans;
+  }
+
   // Vector shapes for the text & pictures layer: [label, SVG drawn in a 100 x 100 box that stretches to the shape's
   // width and height, starting width / height in % of the screen width, no fill by default].
   function starPts(n, outer, inner) {
@@ -290,6 +315,7 @@
     // shows only its part (the screen clips the rest). Wall effects are drawn separately, as before (view).
     if (layers.view && layers.view.design && !opts.wallInner) return renderWallDesign(root, layers, opts);
     var resolveImage = opts.resolveImage || function (sp) { return sp.image ? sp.image.src : null; };
+    useFonts(layers.fonts);
     var timers = [], frames = { id: 0 }, cleanups = [];
     root.innerHTML = "";
     root.classList.add("so-root");
@@ -414,7 +440,7 @@
           // Thickness: any value 100-900 (b.wt), else bold or normal.
           t.style.fontWeight = String(b.wt || (b.bold ? 700 : 400));
           if (b.italic) t.style.fontStyle = "italic";
-          t.style.fontFamily = FONTS[b.font] || FONTS.sans;
+          t.style.fontFamily = fontStack(b.font);
           t.style.color = b.color;
           if (!b.bgOpacity && (!b.fx || b.fx === "none" || b.fx === "shine" || b.fx === "grow")) { var k0 = shadowScale(b); t.style.textShadow = "0 " + em(.08, k0) + " " + em(.3, k0) + " rgba(0,0,0,.7)"; }
           // Width is in % of the screen; this element's em is its own font size, so divide by it.
@@ -1648,5 +1674,5 @@
     return function () { cancelAnimationFrame(raf); global.removeEventListener("resize", onResize); if (ro) ro.disconnect(); };
   }
 
-  global.SignageOverlay = { render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg };
+  global.SignageOverlay = { useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg };
 })(window);

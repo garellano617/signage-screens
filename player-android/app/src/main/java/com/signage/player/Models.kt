@@ -78,6 +78,8 @@ data class Config(
             // The logo on the plane's banner (the first effect and any others on the timeline).
             layers?.optJSONObject("effects")?.optJSONObject("image")?.let { specialImages += imageItem(it) }
             layers?.optJSONObject("effects")?.optJSONArray("items")?.forEachObject { e -> e.optJSONObject("image")?.let { specialImages += imageItem(it) } }
+            // Fonts the client uploaded, downloaded like pictures so the text looks right offline.
+            layers?.optJSONArray("fonts")?.forEachObject { f -> specialImages += fontItem(f) }
             val defaultPlaylist = o.optJSONObject("defaultPlaylist")?.let(::parsePlaylist)
             // Pictures in design slides (templates added to a playlist), cached like the rest.
             (listOfNotNull(defaultPlaylist) + slots.map { it.playlist }).flatMap { it.items }.forEach { item ->
@@ -119,6 +121,18 @@ data class Config(
             layers.optJSONObject("effects")?.optJSONArray("items")?.forEachObject { e -> e.optJSONObject("image")?.let { out += imageItem(it) } }
             return out
         }
+
+        /** An uploaded font ({ id, src, sha256, size, name }) as a cacheable item. */
+        fun fontItem(f: JSONObject) = Item(
+            id = 0,
+            mediaId = 0,
+            name = f.str("name").ifEmpty { "font" },
+            kind = "image",
+            src = f.str("src"),
+            sha256 = f.str("sha256").ifEmpty { null },
+            size = f.optLong("size", 0),
+            duration = 0,
+        )
 
         /** A special's photo ({ mediaId, src, sha256, size, name }) as a cacheable item. */
         fun imageItem(img: JSONObject) = Item(

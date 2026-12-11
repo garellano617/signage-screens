@@ -288,6 +288,17 @@ CREATE TABLE IF NOT EXISTS saved_templates (
 
 // Ready-made (built-in) templates your team's admins removed from the global templates (they can bring them back).
 db.exec("CREATE TABLE IF NOT EXISTS hidden_templates (id TEXT PRIMARY KEY, hidden_at INTEGER NOT NULL)");
+// Fonts a client uploaded for their designs (customer_id NULL = global: every client can use it). The file sits with the media.
+db.exec(`CREATE TABLE IF NOT EXISTS fonts (
+  id INTEGER PRIMARY KEY,
+  customer_id INTEGER REFERENCES customers(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  file TEXT NOT NULL,
+  sha256 TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+)`);
+db.exec("CREATE INDEX IF NOT EXISTS fonts_customer ON fonts(customer_id)");
 
 // AI help questions per login per day (each one costs money, so there's a daily limit).
 db.exec(`

@@ -1241,8 +1241,86 @@ const colorIn = (val, onchange, label) => h("label", { class: "color-in" }, h("i
 
 const FONT_LABELS = [["sans", "Sans"], ["serif", "Serif"], ["condensed", "Condensed"], ["mono", "Typewriter"], ["script", "Script"],
   ["anton", "Anton (tall & heavy)"], ["bebas", "Bebas Neue (tall caps)"], ["oswald", "Oswald (bold condensed)"], ["archivo", "Archivo Black (extra heavy)"], ["slab", "Alfa Slab (heavy slab)"], ["abril", "Abril Fatface (bold elegant)"], ["bungee", "Bungee (sign letters)"], ["titan", "Titan One (round & chunky)"], ["luckiest", "Luckiest Guy (fun & bold)"], ["bangers", "Bangers (comic)"], ["righteous", "Righteous (retro)"], ["lobster", "Lobster (bold script)"], ["pacifico", "Pacifico (surf script)"], ["marker", "Permanent Marker (hand drawn)"]];
-/** Font menu: each name shown in its own font (where the browser allows it). */
-const fontOpts = cur => FONT_LABELS.map(([v, l]) => h("option", { value: v, selected: v === cur, style: "font-family:" + (SignageOverlay.FONTS[v] || "inherit").replace(/"/g, "'") + ";font-size:1.05em" }, l));
+// ---------- uploaded fonts (designer's Font menu) ----------
+// The client's own fonts and global ones. Loaded with the designer; the preview gets them through SignageOverlay.useFonts.
+let customFonts = [];
+async function loadFonts() {
+  customFonts = await api("GET", "/fonts").catch(() => []);
+  SignageOverlay.useFonts(customFonts);
+  return customFonts;
+}
+const FONT_MANAGE = "__fonts";
+/** Font menu: each name shown in its own font (where the browser allows it), then the uploaded fonts. */
+const fontOpts = cur => {
+  const own = customFonts.filter(f => !f.global), glob = customFonts.filter(f => f.global);
+  const opt = f => h("option", { value: f.value, selected: f.value === cur, "data-noi18n": "", style: "font-family:'SOC " + f.id + "', sans-serif;font-size:1.05em" }, f.name);
+  return [
+    ...FONT_LABELS.map(([v, l]) => h("option", { value: v, selected: v === cur, style: "font-family:" + (SignageOverlay.FONTS[v] || "inherit").replace(/"/g, "'") + ";font-size:1.05em" }, l)),
+    own.length ? h("optgroup", { label: "Your fonts" }, own.map(opt)) : null,
+    glob.length ? h("optgroup", { label: "Global fonts" }, glob.map(opt)) : null,
+    // A font that was deleted: still shown, so the menu matches the text (the TV uses Sans for it).
+    /^c:\d+$/.test(cur || "") && !customFonts.some(f => f.value === cur) ? h("option", { value: cur, selected: true }, "(deleted font: shows as Sans)") : null,
+    h("option", { value: FONT_MANAGE }, "⬆ Upload or manage fonts…")
+  ].filter(Boolean);
+};
+function uploadFonts(files, toGlobal) {
+  const fd = new FormData();
+  files.forEach(f => fd.append("files", f));
+  return fetch("/api/fonts" + (toGlobal ? "?global=1" : ""), { method: "POST", headers: scopeHeaders(), body: fd, credentials: "same-origin" })
+    .then(async r => { const d = await r.json().catch(() => null); if (r.status !== 201) throw new Error((d && d.error) || "Upload failed."); return d; });
+}
+/** Upload, rename and delete fonts. onPick(font) puts a font on the selected text. */
+function fontsDialog(onPick) {
+  return new Promise(resolve => {
+    const list = h("div", { class: "font-list" });
+    const err = h("div", { class: "form-error" });
+    const canGlobal = globalAdmin();
+    const toGlobal = h("input", { type: "checkbox" });
+    const input = h("input", { type: "file", multiple: true, accept: ".ttf,.otf,.woff,.woff2", class: "hidden", onchange: async e => {
+      const files = [...e.target.files]; e.target.value = "";
+      if (!files.length) return;
+      err.textContent = ""; upBtn.disabled = true; upBtn.textContent = "Uploading…";
+      try {
+        const d = await uploadFonts(files, canGlobal && toGlobal.checked);
+        await loadFonts(); draw();
+        toast(d.length === 1 ? (d[0].reused ? "That font was already uploaded." : "Font added: " + d[0].name) : "Added " + d.length + " fonts.");
+        if (d.length === 1 && onPick) { onPick(customFonts.find(f => f.id === d[0].id) || d[0]); dlg.close(); }
+      } catch (ex) { err.textContent = ex.message; }
+      upBtn.disabled = false; upBtn.textContent = "⬆ Upload font files";
+    } });
+    const upBtn = h("button", { type: "button", class: "primary", onclick: () => input.click() }, "⬆ Upload font files");
+    const draw = () => list.replaceChildren(...(customFonts.length ? customFonts.map(f => {
+      const mine = !f.global || canGlobal;
+      return h("div", { class: "font-row" },
+        h("div", { class: "font-sample", style: "font-family:'SOC " + f.id + "', sans-serif", "data-noi18n": "" }, f.name),
+        h("span", { class: "small muted" }, f.global ? "🌐 Global" : bytes(f.size)),
+        h("div", { class: "font-acts" },
+          onPick ? h("button", { type: "button", class: "small primary", onclick: () => { onPick(f); dlg.close(); } }, "Use") : null,
+          mine ? h("button", { type: "button", class: "small", onclick: async () => {
+            const r = await dialog("Rename font", field("Name", h("input", { name: "name", value: f.name, required: true, maxlength: 80 })),
+              { onSubmit: fd => api("PATCH", "/fonts/" + f.id, { name: fd.get("name") }) });
+            if (r) { await loadFonts(); draw(); }
+          } }, "Rename") : null,
+          mine ? h("button", { type: "button", class: "small danger", onclick: async () => {
+            if (!await confirmDlg("Delete the font “" + f.name + "”?", "Text that uses it will show in Sans instead." + (f.global ? " It's a global font: every client loses it." : ""))) return;
+            try { await api("DELETE", "/fonts/" + f.id); await loadFonts(); draw(); toast("Font deleted."); } catch (ex) { fail(ex); }
+          } }, "Delete") : null));
+    }) : [h("p", { class: "muted small" }, "No uploaded fonts yet.")]));
+    const dlg = h("dialog", { class: "fonts-dlg" }, h("form", { method: "dialog", onsubmit: e => e.preventDefault() },
+      h("h2", {}, "Your fonts"),
+      h("p", { class: "small muted" }, "Upload your brand's fonts (TTF, OTF, WOFF or WOFF2, up to 15 MB each). You can pick several files at once, for example the regular and bold of a font. They show in the Font menu, in the preview and on your TVs."),
+      h("div", { class: "dlg-actions", style: "justify-content:flex-start;flex-wrap:wrap" }, upBtn, input,
+        canGlobal ? h("label", { class: "check-inline" }, toGlobal, " Global (every client can use it)") : null),
+      h("p", { class: "small muted" }, "Only upload fonts you're allowed to use (check the font's license)."),
+      err, list,
+      h("div", { class: "dlg-actions" }, h("button", { type: "button", onclick: () => dlg.close() }, "Close"))));
+    dlg.addEventListener("close", () => { dlg.remove(); resolve(); });
+    document.body.append(dlg);
+    draw();
+    dlg.showModal();
+  });
+}
+
 const SIZE_EM = { s: 2, m: 2.8, l: 4.2, xl: 6.2 };
 const TEXT_PRESETS = [
   ["Heading", "Your heading", { fs: 6, bold: true, bgOpacity: 0 }],
@@ -1269,7 +1347,7 @@ async function renderLayers(main, id, kind) {
   let removedTpl = [];
   const loadTemplates = () => api("GET", "/layer-templates?withRemoved=1").then(r => { removedTpl = r.removed || []; return r.templates; });
   let [s, media, templates, aiStatus] = await Promise.all([api("GET", path), api("GET", "/media"),
-    loadTemplates().catch(() => []), api("GET", "/ai/status").catch(() => ({ enabled: false }))]);
+    loadTemplates().catch(() => []), api("GET", "/ai/status").catch(() => ({ enabled: false })), loadFonts()]);
   if (!isCh && s.channelId) {
     // This screen's layers come from its channel.
     main.replaceChildren(h("a", { href: base() + "/screens/" + id, class: "back" }, "← " + s.name),
@@ -2650,7 +2728,14 @@ async function renderLayers(main, id, kind) {
       const upd = fn => e => { fn(e); change(); };
       if (b.kind === "text") {
         kids.push(
-          h("select", { title: "Font", onchange: upd(e => { b.font = e.target.value; }) }, fontOpts(b.font || "sans")),
+          h("select", { title: "Font", onchange: e => {
+            if (e.target.value === FONT_MANAGE) {
+              e.target.value = b.font || "sans";
+              fontsDialog(f => { b.font = f.value; change(); drawToolbar(); }).then(() => drawToolbar());
+              return;
+            }
+            b.font = e.target.value; change();
+          } }, fontOpts(b.font || "sans")),
           h("label", { class: "tb-num", title: "Text size" }, "Size", h("input", { type: "number", min: 1, max: 30, step: 0.2, value: b.fs || SIZE_EM[b.size] || 2.8,
             oninput: upd(e => { b.fs = clampN(Number(e.target.value) || 2.8, 1, 30); }) })),
           tbBtn("B", b.bold, () => { b.bold = !b.bold; b.wt = 0; change(); drawToolbar(); }, "Bold (for any thickness, use Spacing & thickness)"),

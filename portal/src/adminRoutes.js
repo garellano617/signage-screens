@@ -1068,6 +1068,80 @@ router.post("/media", (req, res, next) => {
   res.status(201).json(out);
 });
 
+// ---------- fonts (uploaded for designs) ----------
+// A client's own fonts plus global ones (your team's admins upload those with ?global=1). Files: WOFF2, WOFF, TTF, OTF.
+const FONT_EXT = /^\.(woff2|woff|ttf|otf)$/i;
+const MAX_FONTS = 60;
+const fontUpload = multer({
+  storage: multer.diskStorage({
+    destination: MEDIA_DIR,
+    filename: (req, file, cb) => cb(null, crypto.randomBytes(12).toString("hex") + path.extname(file.originalname).toLowerCase())
+  }),
+  limits: { fileSize: 15 * 1024 ** 2, files: 20 },
+  fileFilter: (req, file, cb) => {
+    const ok = FONT_EXT.test(path.extname(file.originalname));
+    cb(ok ? null : bad(`"${file.originalname}" isn't a font file. Use TTF, OTF, WOFF or WOFF2.`), ok);
+  }
+});
+/** The first bytes of a real font file (so a renamed picture or document isn't accepted). */
+function isFontFile(file) {
+  const fd = fs.openSync(file, "r"), b = Buffer.alloc(4);
+  try { fs.readSync(fd, b, 0, 4, 0); } finally { fs.closeSync(fd); }
+  const sig = b.toString("latin1");
+  return ["wOF2", "wOFF", "OTTO", "true", "ttcf"].includes(sig) || b.readUInt32BE(0) === 0x00010000;
+}
+const fontOut = f => ({ id: f.id, name: f.name, family: "SOC " + f.id, src: "/media/" + f.file, size: f.size, global: !f.customer_id, value: "c:" + f.id, createdAt: f.created_at });
+function loadFont(req, id) {
+  const cid = req.cid || null;
+  const f = get("SELECT * FROM fonts WHERE id = ? AND (customer_id IS NULL OR customer_id = ? OR ?)", id, cid || 0, req.isStaff && !req.cid ? 1 : 0);
+  if (!f) throw notFound("Font");
+  if (req.method !== "GET" && !f.customer_id && !globalAdmin(req)) throw new HttpError(403, "Only your team's admins can change global fonts.");
+  return f;
+}
+router.get("/fonts", (req, res) => {
+  const cid = req.cid || 0;
+  res.json(all("SELECT * FROM fonts WHERE customer_id IS NULL OR customer_id = ? ORDER BY customer_id IS NULL, name COLLATE NOCASE", cid).map(fontOut));
+});
+router.post("/fonts", (req, res, next) => {
+  req.toGlobal = req.query.global === "1";
+  if (req.toGlobal && !globalAdmin(req)) throw new HttpError(403, "Only your team's admins can upload global fonts.");
+  req.targetCid = req.toGlobal ? null : targetCustomer(req);
+  next();
+}, fontUpload.array("files", 20), async (req, res) => {
+  const files = req.files || [];
+  const drop = () => files.forEach(f => fs.rm(f.path, { force: true }, () => {}));
+  if (!files.length) throw bad("Choose a font file (TTF, OTF, WOFF or WOFF2).");
+  const have = get("SELECT COUNT(*) n FROM fonts WHERE " + (req.toGlobal ? "customer_id IS NULL" : "customer_id = ?"), ...(req.toGlobal ? [] : [req.targetCid])).n;
+  if (have + files.length > MAX_FONTS) { drop(); throw bad(`You can keep up to ${MAX_FONTS} fonts. Delete some first.`); }
+  const badOne = files.find(f => !isFontFile(f.path));
+  if (badOne) { drop(); throw bad(`"${badOne.originalname}" isn't a working font file.`); }
+  const out = [];
+  for (const f of files) {
+    const sum = await hashFile(f.path);
+    // Already uploaded (same file): keep the one there is.
+    const same = get("SELECT * FROM fonts WHERE sha256 = ? AND " + (req.toGlobal ? "customer_id IS NULL" : "(customer_id = ? OR customer_id IS NULL)"), sum, ...(req.toGlobal ? [] : [req.targetCid]));
+    if (same) { fs.rm(f.path, { force: true }, () => {}); out.push({ ...fontOut(same), reused: true }); continue; }
+    const name = path.basename(f.originalname, path.extname(f.originalname)).replace(/[_-]+/g, " ").trim().slice(0, 80) || "Font";
+    const r = run("INSERT INTO fonts (customer_id, name, file, sha256, size, created_at) VALUES (?,?,?,?,?,?)", req.targetCid, name, f.filename, sum, f.size, now());
+    out.push(fontOut(get("SELECT * FROM fonts WHERE id = ?", r.lastInsertRowid)));
+  }
+  res.status(201).json(out);
+});
+router.patch("/fonts/:id", (req, res) => {
+  const f = loadFont(req, intId(req.params.id));
+  const name = str(req.body.name, 80, "Name").trim();
+  if (!name) throw bad("Give the font a name.");
+  run("UPDATE fonts SET name = ? WHERE id = ?", name, f.id);
+  res.json(fontOut(get("SELECT * FROM fonts WHERE id = ?", f.id)));
+});
+router.delete("/fonts/:id", (req, res) => {
+  const f = loadFont(req, intId(req.params.id));
+  run("DELETE FROM fonts WHERE id = ?", f.id);
+  // Keep the file if another font row still uses it (never, today), then remove it.
+  if (!get("SELECT id FROM fonts WHERE file = ?", f.file)) fs.rm(path.join(MEDIA_DIR, f.file), { force: true }, () => {});
+  res.json({ ok: true });
+});
+
 function checkUrl(u) {
   let url;
   try { url = new URL(String(u || "").trim()); } catch (_) { throw bad("Enter a full web address starting with https://"); }

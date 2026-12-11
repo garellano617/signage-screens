@@ -1,7 +1,7 @@
 "use strict";
 const crypto = require("node:crypto");
 const { all, get, now } = require("./db");
-const { parseLayers, withImages, sanitizeLayers, attachImage, applyHolidays } = require("./layers");
+const { parseLayers, withImages, sanitizeLayers, attachImage, applyHolidays, withFonts } = require("./layers");
 const Holidays = require("../public/holidays");
 const trial = require("./trial");
 
@@ -49,8 +49,11 @@ const designOnly = layers => ({ ...layers, video: { enabled: false, region: "ful
  * there's a design to stretch), the wall's effects (or the design's own when the wall has none), and the wall's
  * pictures / videos underneath only if it has some.
  */
+/** Uploaded fonts this client may use: their own and global ones. */
+const fontFor = cid => id => get("SELECT id, name, file, sha256, size FROM fonts WHERE id = ? AND (customer_id IS NULL OR customer_id = ?)", id, cid || 0);
+
 function wallLayers(wall, screen) {
-  const d = withImages(designToday(wall.layers_json, screen), imageMedia, widgetMedia, videoMedia);
+  const d = withFonts(withImages(designToday(wall.layers_json, screen), imageMedia, widgetMedia, videoMedia), fontFor(wall.customer_id));
   // Video sound only from the top-left TV (the others would echo it).
   if (screen.wall_col !== 0 || screen.wall_row !== 0) d.text.blocks.forEach(b => { if (b.kind === "video") b.sound = false; });
   const fx = wallEffects(wall);
@@ -139,10 +142,10 @@ function buildConfig(screen) {
     screen: { id: screen.id, name: screen.name, orientation: screen.orientation, volume: screen.volume },
     defaultPlaylist: null,
     schedules,
-    layers: muteIfSilent(designOnly(withImages(designToday(channel ? channel.layers_json : screen.layers_json, screen), imageMedia, widgetMedia, videoMedia)), screen)
+    layers: withFonts(muteIfSilent(designOnly(withImages(designToday(channel ? channel.layers_json : screen.layers_json, screen), imageMedia, widgetMedia, videoMedia)), screen), fontFor(screen.customer_id))
   };
   cfg.version = crypto.createHash("sha1").update(JSON.stringify(cfg)).digest("hex");
   return cfg;
 }
 
-module.exports = { screenToday, buildConfig, isOnline, ONLINE_WINDOW_MS, imageMedia, wallEffects };
+module.exports = { fontFor, screenToday, buildConfig, isOnline, ONLINE_WINDOW_MS, imageMedia, wallEffects };

@@ -752,3 +752,11 @@ html.ed-hide-nav .layout > .nav { display: none; }
   .pe-foot { position: static; }
   .pe-foot .pe-row button { flex: 1 1 100%; }
 }
+
+/* Uploaded fonts (designer → Font → Upload or manage fonts) */
+dialog.fonts-dlg { width: min(620px, calc(100vw - 24px)); }
+.font-list { display: flex; flex-direction: column; gap: .4rem; max-height: 50vh; overflow: auto; margin-top: .5rem; }
+.font-row { display: flex; align-items: center; gap: .6rem; padding: .45rem .6rem; border: 1px solid var(--border); border-radius: 8px; }
+.font-sample { flex: 1; min-width: 0; font-size: 1.35rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.font-acts { display: flex; gap: .3rem; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 560px) { .font-row { flex-wrap: wrap; } .font-sample { flex-basis: 100%; } .font-acts { margin-left: auto; } }
