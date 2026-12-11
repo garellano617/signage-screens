@@ -205,3 +205,19 @@ Object.assign(window.I18N_PT.exact, {
   "Undo stretching and moved corners": "Desfazer o esticado e os cantos movidos",
   "Back to its normal shape.": "De volta à forma normal."
 });
+
+Object.assign(window.I18N_PT.exact, {
+  "Show as one row": "Mostrar em uma linha",
+  "Show each item on its own row": "Mostrar cada item na sua própria linha",
+  "Locked scene: tap ▸ to see each item": "Cena bloqueada: toque em ▸ para ver cada item",
+  "Quick…": "Rápido…",
+  "Pick a length": "Escolha uma duração",
+  "Quick length": "Duração rápida",
+  "⤢ Fit": "⤢ Ajustar",
+  "Make the timeline end where the last item ends": "Fazer a linha do tempo terminar onde o último item termina",
+  "The timeline already ends where the last item ends.": "A linha do tempo já termina onde o último item termina.",
+  "Nothing has its own time yet: everything shows the whole time. Drag a bar's end on the timeline first.": "Nada tem seu próprio tempo ainda: tudo aparece o tempo todo. Primeiro arraste a ponta de uma barra na linha do tempo.",
+  "1 text": "1 texto",
+  "1 item": "1 item"
+});
+window.I18N_PT.patterns.push(["🔒 Group · {0}","🔒 Grupo · {0}"], ["🎬 {0} · {1}","🎬 {0} · {1}"], ["{0} texts","{0} textos"], ["{0} items","{0} itens"], ["Timeline is now {0}: it ends where the last item ends.","A linha do tempo agora dura {0}: termina onde o último item termina."], ["A design can have up to {0} texts, pictures, shapes and widgets.","Um design pode ter até {0} textos, imagens, formas e widgets."], ["Grouped: these {0} move and resize together, and share one row on the timeline (tap ▸ to see each one).","Agrupados: estes {0} se movem e mudam de tamanho juntos, e dividem uma linha na linha do tempo (toque em ▸ para ver cada um)."], ["Group of {0} · {1} – {2}. Drag to move them all; tap ▸ to see each one.","Grupo de {0} · {1} – {2}. Arraste para mover todos; toque em ▸ para ver cada um."]);

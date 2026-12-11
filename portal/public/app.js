@@ -1341,6 +1341,8 @@ const snapH = v => Math.round(v * 2) / 2;
  * and pictures on, and a timeline with one track per layer. Text and picture bars can be moved to set when they show.
  */
 /** A text stretched wider / narrower keeps its stretch while it's dragged (no other transform when placed by hand). */
+/** Texts, pictures, shapes and widgets in one design (all scenes together). Same number as layers.js. */
+const MAX_ITEMS = 500;
 const tfOf = b => b && b.kind === "text" && b.sx && Math.abs(b.sx - 1) > 0.005 ? "scaleX(" + b.sx + ")" : "none";
 async function renderLayers(main, id, kind) {
   const isCh = kind === "channel", isSlide = kind === "slide", isWall = kind === "wall";
@@ -1663,7 +1665,7 @@ async function renderLayers(main, id, kind) {
   /** Puts copies on the design, over everything: moved a little (or to the spot that was right-clicked). Groups stay groups. */
   function insertCopies(list, at) {
     if (!list.length) return;
-    if (L.text.blocks.length + list.length > 60) { toast("A design can have up to 60 texts, pictures, shapes and widgets."); return; }
+    if (L.text.blocks.length + list.length > MAX_ITEMS) { toast("A design can have up to " + MAX_ITEMS + " texts, pictures, shapes and widgets."); return; }
     const free = list.filter(c => typeof c.x === "number");
     let dx = 2, dy = 2 * ratio();
     if (at && free.length) { dx = at.x - Math.min(...free.map(c => c.x)); dy = at.y - Math.min(...free.map(c => c.y)); }
@@ -2244,7 +2246,7 @@ async function renderLayers(main, id, kind) {
     const id = on ? L.text.blocks.reduce((m, x) => Math.max(m, x.grp || 0), 0) + 1 : 0;
     list.forEach(x => { x.grp = id; });
     change(); drawToolbar();
-    toast(on ? "Grouped: these " + list.length + " move and resize together on the screen and the timeline." : "Ungrouped. Each one moves and sizes on its own again.");
+    toast(on ? "Grouped: these " + list.length + " move and resize together, and share one row on the timeline (tap ▸ to see each one)." : "Ungrouped. Each one moves and sizes on its own again.");
   }
   function lineUp(edge) {
     const len = T(), list = selectedBlocks();
@@ -3393,12 +3395,25 @@ async function renderLayers(main, id, kind) {
       playhead = playhead % T(); change();
       if (v > oldLen) toast("Timeline is " + v + " s. Everything keeps its times: drag a bar's end to make it longer.");
     } });
+  const setLen = v => { cycleIn.value = v; cycleIn.dispatchEvent(new Event("change")); };
+  const lenPick = h("select", { class: "small", "aria-label": "Quick length", title: "Pick a length", onchange: e => { if (e.target.value) setLen(Number(e.target.value)); e.target.value = ""; } },
+    h("option", { value: "" }, "Quick…"), [[10, "10 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]].map(([v, l]) => h("option", { value: v }, l)));
+  /** Fit: the timeline ends where the last timed item, ticker or effect ends. */
+  const fitBtn = h("button", { type: "button", class: "small", title: "Make the timeline end where the last item ends", onclick: () => {
+    lists();
+    const len = T();
+    const ends = [...L.text.blocks, ...(L.text.tickers || []), ...((L.effects && L.effects.items) || [])].map(x => x.to || 0);
+    const end = Math.max(0, ...ends);
+    if (!end || end >= len) { toast(end ? "The timeline already ends where the last item ends." : "Nothing has its own time yet: everything shows the whole time. Drag a bar's end on the timeline first."); return; }
+    setLen(Math.max(5, Math.ceil(end)));
+    toast("Timeline is now " + fmtT(T()) + ": it ends where the last item ends.");
+  } }, "⤢ Fit");
   const multiBtn = h("button", { type: "button", class: "small", title: "Tap bars to pick several (or hold Ctrl / Shift and click)",
     onclick: () => { multiMode = !multiMode; multiBtn.classList.toggle("on", multiMode); multiBtn.textContent = multiMode ? "☑ Selecting several: tap bars" : "☐ Select several"; } }, "☐ Select several");
   const timeline = h("div", { class: "card ed-timeline" },
     h("div", { class: "tl-head" }, playBtn, timeLabel, multiBtn,
       h("button", { type: "button", class: "small", title: "Lock this design (finished) and add the next one after it, with a transition between them", onclick: () => lockAndNext() }, "🎬 Lock design & add next"),
-      h("label", { class: "tb-num" }, "Timeline length (s)", cycleIn),
+      h("label", { class: "tb-num" }, "Timeline length (s)", cycleIn), lenPick, fitBtn,
       h("span", { class: "small muted" }, "On the TV, timed text and pictures repeat every " + "this many seconds.")),
     tlBody);
 
@@ -3532,7 +3547,7 @@ async function renderLayers(main, id, kind) {
   }
   function duplicateScene(k) {
     const list = scenes(), x = list[k];
-    if (L.text.blocks.filter(b => b.sc === x.id).length + L.text.blocks.length > 60) { toast("A design can have up to 60 texts, pictures, shapes and widgets."); return; }
+    if (L.text.blocks.filter(b => b.sc === x.id).length + L.text.blocks.length > MAX_ITEMS) { toast("A design can have up to " + MAX_ITEMS + " texts, pictures, shapes and widgets."); return; }
     const id = list.reduce((m, s1) => Math.max(m, s1.id), 0) + 1;
     sceneMoveBlocks(k + 1, x.len);
     let g = L.text.blocks.reduce((m, b) => Math.max(m, b.grp || 0), 0); const gm = {};
@@ -3601,7 +3616,7 @@ async function renderLayers(main, id, kind) {
     const list = scenes(), k = sceneIdx(playhead), x = list[k];
     if (x.locked) { toast("“" + x.name + "” is locked. Unlock it (tap it on the timeline) or add a new scene first."); return; }
     const src = JSON.parse(JSON.stringify((next.text && next.text.blocks) || []));
-    if (L.text.blocks.filter(b => b.sc !== x.id).length + src.length + 1 > 60) { toast("A design can have up to 60 texts, pictures, shapes and widgets."); return; }
+    if (L.text.blocks.filter(b => b.sc !== x.id).length + src.length + 1 > MAX_ITEMS) { toast("A design can have up to " + MAX_ITEMS + " texts, pictures, shapes and widgets."); return; }
     undo = { layers: JSON.parse(JSON.stringify(L)), label };
     L.text.blocks = L.text.blocks.filter(b => b.sc !== x.id);
     // The template's own timing: the scene takes its length.
@@ -3739,8 +3754,38 @@ async function renderLayers(main, id, kind) {
     };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
   }
+  /** A folded group's one bar: dragging moves every item in the group by the same amount. */
+  function foldDrag(e, list, bar) {
+    e.preventDefault(); e.stopPropagation(); unfocus();
+    select({ type: "block", i: L.text.blocks.indexOf(list[0]) }, true); markBars();
+    const len = T(), lane = bar.parentNode, w = lane.getBoundingClientRect().width, sx = e.clientX;
+    const start = list.map(x => ({ x, f: x.from || 0, t: x.to || len }));
+    const lo = Math.max(...start.map(g => -g.f)), hi = Math.min(...start.map(g => len - g.t));
+    const f0 = Math.min(...start.map(g => g.f)), t0 = Math.max(...start.map(g => g.t));
+    let moved = false;
+    const mv = ev => {
+      if (!moved && Math.abs(ev.clientX - sx) < 3) return;
+      moved = true;
+      const dd = clampN(snapH((ev.clientX - sx) / w * len), lo, hi);
+      start.forEach(g => { g.x.from = g.f + dd; g.x.to = g.t + dd; });
+      bar.style.left = ((f0 + dd) / len * 100) + "%";
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
+      if (!moved) return;
+      if (!L.text.cycle) L.text.cycle = len;
+      start.forEach(g => { if (g.x.from !== g.f) g.x.sIn = false; if (g.x.to !== g.t) g.x.sOut = false; });
+      if (!hasScenes()) start.forEach(g => { if (g.x.from <= 0 && g.x.to >= len) { g.x.from = 0; g.x.to = 0; } });
+      change(); drawSide();
+    };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+  }
+  // Groups and scenes opened into their own rows on the timeline (they start folded into one row each).
+  const openRows = new Set();
   function drawTimeline() {
     const len = T();
+    // With scenes the length is the scenes added up, so these aren't needed.
+    fitBtn.style.display = lenPick.style.display = hasScenes() ? "none" : "";
     cycleIn.value = len;
     const step = len <= 20 ? 2 : len <= 60 ? 5 : len <= 180 ? 15 : len <= 600 ? 60 : 300;
     const ticks = [];
@@ -3830,7 +3875,40 @@ async function renderLayers(main, id, kind) {
       rows.push(r);
     }
     };
-    trackRows("main", b => !isW(b));
+    // Groups and locked scenes fold into one row each (▸ opens them), so a design with many items keeps a short timeline.
+    const sceneFolded = b => hasScenes() && b.sc && sceneLockedB(b) && !openRows.has("s" + b.sc);
+    const grpFolded = b => b.grp && !openRows.has("g" + b.grp) && !sceneFolded(b);
+    const folded = b => sceneFolded(b) || grpFolded(b);
+    const foldBtn = (key, open) => h("button", { type: "button", class: "tl-fold", title: open ? "Show as one row" : "Show each item on its own row",
+      onclick: e => { e.stopPropagation(); if (open) openRows.delete(key); else openRows.add(key); drawTimeline(); } }, open ? "▾" : "▸");
+    const count = list => list.length + " " + (list.every(x => x.kind === "text") ? (list.length === 1 ? "text" : "texts") : list.length === 1 ? "item" : "items");
+    scenes().forEach((x, k) => {
+      const list = L.text.blocks.filter(b => b.sc === x.id && !isW(b));
+      if (!x.locked || !list.length) return;
+      const open = openRows.has("s" + x.id), S = sceneStart(k);
+      const bar = open ? null : tlClip("tl-text tl-folded tl-scenelocked" + (L.text.enabled ? "" : " off"), S, S + x.len, "🎬 " + x.name + " · " + count(list), len,
+        { title: "Locked scene: tap ▸ to see each item", onpointerdown: e => { e.stopPropagation(); seekScene(k); } });
+      const r = row("🎬 " + x.name + " · " + count(list), null, false, null, bar ? [bar] : []);
+      r.classList.add("tl-foldrow"); r.querySelector(".tl-name").prepend(foldBtn("s" + x.id, open));
+      rows.push(r);
+    });
+    [...new Set(L.text.blocks.filter(b => b.grp && !isW(b) && !sceneFolded(b)).map(b => b.grp))].forEach(g => {
+      const list = L.text.blocks.filter(b => b.grp === g), open = openRows.has("g" + g);
+      const from = Math.min(...list.map(b => b.from || 0)), to = Math.max(...list.map(b => b.to || len));
+      const clips = [];
+      if (!open) {
+        const bar = tlClip("tl-text tl-grp tl-folded" + (L.text.enabled ? "" : " off") + (list.some(b => isSelB(L.text.blocks.indexOf(b))) ? " sel" : ""), from, to,
+          "🔒 Group · " + count(list), len, { onpointerdown: e => foldDrag(e, list, bar) });
+        bar.style.setProperty("--gh", String((g * 67) % 360));
+        bar.title = "Group of " + list.length + " · " + fmtT(from) + " – " + fmtT(to) + ". Drag to move them all; tap ▸ to see each one.";
+        clips.push(bar);
+      }
+      const r = row("🔒 Group · " + count(list), null, false, null, clips);
+      r.classList.add("tl-foldrow"); r.querySelector(".tl-name").prepend(foldBtn("g" + g, open));
+      r.querySelector(".tl-name").addEventListener("click", () => { select({ type: "block", i: L.text.blocks.indexOf(list[0]) }); });
+      rows.push(r);
+    });
+    trackRows("main", b => !isW(b) && !folded(b));
     if (!L.text.blocks.some(b => !isW(b))) rows.push(row("", null, false, null, [h("span", { class: "tl-empty" }, "Empty. Add text, pictures or shapes in their tabs.")]));
     else {
       const r = row("+ New row", null, false, null, [h("span", { class: "tl-empty" }, "Drag a bar here to give it a row of its own.")]);

@@ -26,7 +26,7 @@ function cleanQuad(q) {
 const CUSTOM_FONT = /^c:\d{1,9}$/;
 const FONTS = ["sans", "serif", "condensed", "mono", "script", "anton", "bebas", "oswald", "archivo", "slab", "abril", "bungee", "titan", "luckiest", "bangers", "righteous", "lobster", "pacifico", "marker"];
 // (several scenes can share one design, so a little more room than one screenful needs)
-const MAX_BLOCKS = 60;
+const MAX_BLOCKS = 500;
 // Scenes: finished designs playing one after another on the timeline, with a transition between them.
 const SCENE_TRANSITIONS = ["fade", "cut", "pushl", "pushr", "pushu", "pushd", "zoomin", "zoomout", "flip", "spin", "pop"];
 function sanitizeScenes(a) {

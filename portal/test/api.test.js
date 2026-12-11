@@ -2093,3 +2093,11 @@ test("stretch and moved corners: text sx, picture height and corners are kept an
   assert.deepEqual(out[7].quad, [0, 0, 1, 0.2, 1, 1, 0, 1], "text can have moved corners");
   assert.equal(out[8].quad, undefined, "not widgets");
 });
+
+test("a design keeps up to 500 texts, pictures and shapes", () => {
+  const { sanitizeLayers } = require("../src/layers");
+  const many = n => sanitizeLayers({ text: { enabled: true, blocks: Array.from({ length: n }, (_, k) => ({ kind: "text", text: "Line " + k, grp: k < 10 ? 1 : 0 })) } }, () => true).text.blocks;
+  assert.equal(many(300).length, 300);
+  assert.equal(many(600).length, 500);
+  assert.equal(many(300).filter(b => b.grp === 1).length, 10);
+});

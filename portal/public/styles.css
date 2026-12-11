@@ -768,3 +768,8 @@ dialog.fonts-dlg { width: min(620px, calc(100vw - 24px)); }
 @media (pointer: coarse) { .ed-q { width: 26px; height: 26px; margin: -13px 0 0 -13px; } }
 .ed-frame.corners .ed-h, .ed-frame.corners .ed-rot { display: none !important; }
 .ed-frame.corners { outline-style: dotted; }
+
+/* Timeline: a group or locked scene folded into one row (▸ opens it) */
+.tl-fold { border: 0; background: none; padding: 0 .15rem; font-size: .85rem; line-height: 1; cursor: pointer; color: inherit; min-height: 0; }
+.tl-foldrow .tl-name { font-weight: 600; }
+.tl-clip.tl-folded { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.18) 0 6px, transparent 6px 12px); }
