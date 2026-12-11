@@ -2650,10 +2650,15 @@ async function renderLayers(main, id, kind) {
     const t = e.target;
     if (!preview.contains(t) || t.closest(BOX_SKIP)) return;
     const node = t.closest(".so-text");
-    if (node && !node.classList.contains("ed-pinned")) return;
+    // A background (fills most of the screen) that isn't selected: the box can start on it.
+    // Tap it without dragging to select it; once selected, dragging it moves it as before.
+    const bi = node ? blockNodes.indexOf(node) : -1;
+    const onBack = bi >= 0 && !node.classList.contains("ed-pinned") && isBackdrop(node) && !isSelB(bi);
+    if (node && !node.classList.contains("ed-pinned") && !onBack) return;
+    if (onBack) { e.stopPropagation(); e.preventDefault(); unfocus(); }
     const touch = e.pointerType !== "mouse";
     boxSel = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, active: false, touch,
-      add: e.shiftKey || e.ctrlKey || e.metaKey || multiMode, prev: selectedBlocks(), timer: 0 };
+      add: e.shiftKey || e.ctrlKey || e.metaKey || multiMode, prev: selectedBlocks(), tapOn: onBack ? bi : -1, timer: 0 };
     if (touch) boxSel.timer = setTimeout(() => { if (boxSel) { boxOn(); if (navigator.vibrate) navigator.vibrate(15); } }, 350);
     window.addEventListener("pointermove", boxMove);
     window.addEventListener("pointerup", boxEnd);
@@ -2697,16 +2702,26 @@ async function renderLayers(main, id, kind) {
     marquee.hidden = true;
     boxSel = null;
   }
+  /** A picture / shape / text box covering 60 % or more of the screen counts as a background. */
+  function isBackdrop(n) {
+    const pr = preview.getBoundingClientRect(), r = n.getBoundingClientRect(), A = pr.width * pr.height;
+    const w = Math.min(r.right, pr.right) - Math.max(r.left, pr.left), hh = Math.min(r.bottom, pr.bottom) - Math.max(r.top, pr.top);
+    return A > 0 && w > 0 && hh > 0 && w * hh >= A * 0.6;
+  }
   function boxEnd(ev) {
     if (!boxSel || ev.pointerId !== boxSel.id) return;
     const b = boxSel;
     boxStop();
+    if (!b.active && b.tapOn >= 0 && ev.type !== "pointercancel") { keepStill(); select({ type: "block", i: b.tapOn }, false, b.add); return; }
     if (!b.active || ev.type === "pointercancel") return;
     const x1 = Math.min(b.sx, b.x), x2 = Math.max(b.sx, b.x), y1 = Math.min(b.sy, b.y), y2 = Math.max(b.sy, b.y);
+    // Backgrounds are never picked up by the box, so grouping the things on top doesn't drag the background along.
+    // (Shift + click still adds one on purpose.)
     const picked = L.text.blocks.filter((x, i) => {
       const n = blockNodes[i];
       if (!n || x.pin || sceneLockedB(x) || getComputedStyle(n).visibility === "hidden") return false;
       const r = n.getBoundingClientRect();
+      if (isBackdrop(n)) return false;
       return r.width > 0 && r.right > x1 && r.left < x2 && r.bottom > y1 && r.top < y2;
     });
     selectMany(picked, b.add ? b.prev : []);
