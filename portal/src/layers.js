@@ -14,6 +14,9 @@ const clip = (v, n) => String(v == null ? "" : v).slice(0, n);
 const color = (v, d) => (/^#[0-9a-fA-F]{6}$/.test(v || "") ? String(v).toLowerCase() : d);
 const pick = (v, list, d) => (list.includes(v) ? v : d);
 const num = (v, min, max, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
+/** Settings for parts of a text: [{ s, e, ...value }] by character position (up to 200 parts). */
+const partRuns = (list, val) => (Array.isArray(list) ? list.slice(0, 200).filter(r => r && typeof r === "object")
+  .map(r => Object.assign({ s: num(r.s, 0, 600, 0), e: num(r.e, 0, 600, 0) }, val(r))).filter(r => r.e > r.s) : []);
 const numf = (v, min, max, d) => { const n = Math.round(Number(v) * 10) / 10; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 const num2 = (v, min, max, d) => { const n = Math.round(Number(v) * 100) / 100; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
 /** Moved corners: 8 numbers (each corner may go a little outside the box), or null when they're where they started. */
@@ -255,6 +258,10 @@ function sanitizeLayers(input, checkImage) {
       // Thickness 100 (thin) to 900 (heavy) for the whole text (0 = bold or normal) and for parts.
       wt: kind === "text" ? (v => (v ? Math.round(Math.min(900, Math.max(100, v))) : 0))(Number(b.wt) || 0) : 0,
       wruns: kind === "text" && Array.isArray(b.wruns) ? b.wruns.slice(0, 60).map(r => ({ s: num(r && r.s, 0, 600, 0), e: num(r && r.e, 0, 600, 0), wt: num(r && r.wt, 100, 900, 400) })).filter(r => r.e > r.s) : [],
+      // Colour, font and size for parts of the text (size z = times the text's own size).
+      cruns: kind === "text" ? partRuns(b.cruns, r => ({ c: color(r.c, "") })).filter(r => r.c) : [],
+      fruns: kind === "text" ? partRuns(b.fruns, r => ({ f: CUSTOM_FONT.test(String(r.f)) ? String(r.f) : pick(r.f, FONTS, "") })).filter(r => r.f) : [],
+      zruns: kind === "text" ? partRuns(b.zruns, r => ({ z: (n => (Number.isFinite(n) && n > 0 ? Math.round(Math.min(5, Math.max(0.2, n)) * 100) / 100 : 0))(Number(r.z)) })).filter(r => r.z && r.z !== 1) : [],
       // Locked at the bottom (backgrounds): always under everything, can't be clicked or dragged in the designer.
       locked: kind !== "text" && !!b.locked,
       // Locked in place (any item): stays where it is, can't be dragged or resized in the designer (still editable).
@@ -371,14 +378,24 @@ function withImages(layers, getMedia, getWidget, getVideo) {
 function withFonts(layers, getFont) {
   const out = layers;
   const ids = new Set();
-  for (const b of (out.text && out.text.blocks) || []) if (b.kind === "text" && CUSTOM_FONT.test(String(b.font))) ids.add(Number(String(b.font).slice(2)));
+  for (const b of (out.text && out.text.blocks) || []) {
+    if (b.kind !== "text") continue;
+    if (CUSTOM_FONT.test(String(b.font))) ids.add(Number(String(b.font).slice(2)));
+    for (const r of b.fruns || []) if (CUSTOM_FONT.test(String(r.f))) ids.add(Number(String(r.f).slice(2)));
+  }
   const fonts = [];
   for (const id of ids) {
     const f = getFont(id);
     if (f) fonts.push({ id: f.id, family: "SOC " + f.id, name: f.name, src: "/media/" + f.file, sha256: f.sha256 || null, size: f.size || 0 });
   }
   const ok = new Set(fonts.map(f => "c:" + f.id));
-  out.text.blocks = out.text.blocks.map(b => (b.kind === "text" && CUSTOM_FONT.test(String(b.font)) && !ok.has(b.font) ? { ...b, font: "sans" } : b));
+  const gone = f => CUSTOM_FONT.test(String(f)) && !ok.has(f);
+  out.text.blocks = out.text.blocks.map(b => {
+    if (b.kind !== "text") return b;
+    if (gone(b.font)) b = { ...b, font: "sans" };
+    if ((b.fruns || []).some(r => gone(r.f))) b = { ...b, fruns: b.fruns.filter(r => !gone(r.f)) };
+    return b;
+  });
   if (fonts.length) out.fonts = fonts; else delete out.fonts;
   return out;
 }

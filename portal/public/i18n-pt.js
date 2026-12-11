@@ -222,3 +222,12 @@ Object.assign(window.I18N_PT.exact, {
 });
 window.I18N_PT.patterns.push(["🔒 Group · {0}","🔒 Grupo · {0}"], ["🎬 {0} · {1}","🎬 {0} · {1}"], ["{0} texts","{0} textos"], ["{0} items","{0} itens"], ["Timeline is now {0}: it ends where the last item ends.","A linha do tempo agora dura {0}: termina onde o último item termina."], ["A design can have up to {0} texts, pictures, shapes and widgets.","Um design pode ter até {0} textos, imagens, formas e widgets."], ["Grouped: these {0} move and resize together, and share one row on the timeline (tap ▸ to see each one).","Agrupados: estes {0} se movem e mudam de tamanho juntos, e dividem uma linha na linha do tempo (toque em ▸ para ver cada um)."], ["Group of {0} · {1} – {2}. Drag to move them all; tap ▸ to see each one.","Grupo de {0} · {1} – {2}. Arraste para mover todos; toque em ▸ para ver cada um."]);
 window.I18N_PT.patterns.push(["{0} selected. Tap 🔒 Group to keep them together.","{0} selecionados. Toque em 🔒 Agrupar para mantê-los juntos."]);
+Object.assign(window.I18N_PT.exact, {
+  "✂ Only the highlighted part:": "✂ Só a parte destacada:",
+  "Font, size and text colour change just these letters.": "A fonte, o tamanho e a cor mudam só estas letras.",
+  "↺ Plain again": "↺ Tirar estilo",
+  "Take this part's own font, size and colour away": "Tira a fonte, o tamanho e a cor próprios desta parte",
+  "Font of the highlighted part": "Fonte da parte destacada",
+  "Size of the highlighted part": "Tamanho da parte destacada",
+  "Part": "Parte"
+});

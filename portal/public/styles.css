@@ -776,3 +776,5 @@ dialog.fonts-dlg { width: min(620px, calc(100vw - 24px)); }
 /* Drag a box on the design to select several */
 .ed-marquee { position: absolute; border: 1.5px dashed #a855f7; background: rgba(168,85,247,.12); pointer-events: none; z-index: 30; border-radius: 2px; }
 body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-select: none !important; }
+/* Part of a text highlighted: the toolbar's font / size / colour change only that part */
+.tb-part { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .35rem .6rem; border-radius: 8px; background: rgba(168,85,247,.12); border: 1px solid rgba(168,85,247,.35); }

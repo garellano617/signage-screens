@@ -1735,7 +1735,7 @@ async function renderLayers(main, id, kind) {
       const keys = [...(b.kind === edStyle.kind ? STYLE_KEYS[b.kind] || [] : []), ...STYLE_KEYS.any];
       keys.forEach(k => { if (edStyle[k] !== undefined) b[k] = JSON.parse(JSON.stringify(edStyle[k])); });
       // Letter spacing / thickness set on parts of a text follow the new style.
-      if (b.kind === "text" && edStyle.kind === "text") { b.runs = []; b.wruns = []; }
+      if (b.kind === "text" && edStyle.kind === "text") { b.runs = []; b.wruns = []; b.cruns = []; b.fruns = []; b.zruns = []; }
     });
     change(); drawToolbar(); drawSide();
   }
@@ -2305,7 +2305,8 @@ async function renderLayers(main, id, kind) {
       return;
     }
     if (b.text !== before) change(); else refresh();
-    drawSide(); drawToolbar();
+    // Typing ended because a toolbar control was picked (e.g. a colour for the highlighted words): keep that control.
+    drawSide(); if (!toolbar.contains(document.activeElement)) drawToolbar();
     void i;
   }
   preview.addEventListener("input", e => { if (editing && e.target === editing.node) onTypingInput(); });
@@ -2803,10 +2804,36 @@ async function renderLayers(main, id, kind) {
   const NORMAL_LH = 1.2;
   /** The highlighted part of the selected text: { s, e } character positions, or null for the whole text. */
   function textRange(b) {
-    if (!textBox || !textBox.isConnected || textBox.dataset.i !== String(sel && sel.i)) return null;
-    const s = textBox.selectionStart, e = textBox.selectionEnd;
-    return e > s && b.text.slice(s, e).trim() ? { s, e } : null;
+    if (textBox && textBox.isConnected && textBox.dataset.i === String(sel && sel.i)) {
+      const s = textBox.selectionStart, e = textBox.selectionEnd;
+      if (e > s && b.text.slice(s, e).trim()) return { s, e };
+    }
+    const t = typedRange;
+    return t && sel && t.i === sel.i && t.text === b.text && t.e <= b.text.length && b.text.slice(t.s, t.e).trim() ? { s: t.s, e: t.e } : null;
   }
+  // Words highlighted while typing right on the design (they stay the "part" after typing ends, until something else is picked).
+  let typedRange = null, partKey = "";
+  /** Redraw the toolbar when the highlighted part changes (its font / size / colour then apply only to that part). */
+  function partMaybeChanged() {
+    const b = isSel("block") ? L.text.blocks[sel.i] : null;
+    const k = b && b.kind === "text" ? JSON.stringify(textRange(b)) : "";
+    if (k !== partKey || spacingOpen) { partKey = k; drawToolbar(); }
+  }
+  const onSelChange = () => {
+    if (!editing) return;
+    const sl = getSelection(), node = editing.node;
+    if (!sl || !sl.rangeCount || !node.contains(sl.anchorNode) || !node.contains(sl.focusNode)) return;
+    const r = sl.getRangeAt(0), pre = document.createRange();
+    pre.selectNodeContents(node); pre.setEnd(r.startContainer, r.startOffset);
+    const s0 = pre.toString().length, e0 = s0 + r.toString().length;
+    // All of it highlighted (as typing starts) = the whole text, not a part.
+    typedRange = e0 > s0 && !(s0 === 0 && e0 >= editing.b.text.length) ? { i: editing.i, s: s0, e: e0, text: editing.b.text } : null;
+    if (textBox && textBox.isConnected && textBox.dataset.i === String(editing.i)) textBox.setSelectionRange(0, 0);
+    partMaybeChanged();
+  };
+  document.addEventListener("selectionchange", onSelChange);
+  // Colour / font / size for part of the text.
+  const partAt = (b, key, r, whole) => { const x = (b[key] || []).find(q => q.s <= r.s && q.e > r.s); return x ? x[Object.keys(x).find(k => k !== "s" && k !== "e")] : whole; };
   const lineOf = (text, pos) => text.slice(0, pos).split("\n").length - 1;
   /** Letter spacing for part of the text: replaces whatever was set for those letters. */
   function setRun(b, s, e, ls) { setPart(b, "runs", "ls", s, e, ls, b.ls || 0); }
@@ -2827,13 +2854,13 @@ async function renderLayers(main, id, kind) {
   const weightName = v => WEIGHT_NAMES.find(([m]) => v < m)[1];
   /** After typing in the text: keep each part's spacing on the same letters / lines. */
   function remapSpacing(b, a, z) {
-    if (!(b.runs && b.runs.length) && !(b.wruns && b.wruns.length) && !(b.llh && b.llh.some(Boolean))) return;
+    const PARTS = ["runs", "wruns", "cruns", "fruns", "zruns"];
+    if (!PARTS.some(k => b[k] && b[k].length) && !(b.llh && b.llh.some(Boolean))) return;
     let p = 0; while (p < a.length && p < z.length && a[p] === z[p]) p++;
     let q = 0; while (q < a.length - p && q < z.length - p && a[a.length - 1 - q] === z[z.length - 1 - q]) q++;
     const d = z.length - a.length, endOld = a.length - q;
     const mv = x => x <= p ? x : x >= endOld ? x + d : Math.min(x, z.length - q);
-    b.runs = (b.runs || []).map(r => ({ s: mv(r.s), e: mv(r.e), ls: r.ls })).filter(r => r.e > r.s);
-    b.wruns = (b.wruns || []).map(r => ({ s: mv(r.s), e: mv(r.e), wt: r.wt })).filter(r => r.e > r.s);
+    PARTS.forEach(k => { if (b[k]) b[k] = b[k].map(r => Object.assign({}, r, { s: mv(r.s), e: mv(r.e) })).filter(r => r.e > r.s); });
     const nl = t => t.split("\n").length - 1, dl = nl(z) - nl(a), at = lineOf(a, p) + 1;
     if (dl > 0) (b.llh = b.llh || []).splice(at, 0, ...Array(dl).fill(null));
     else if (dl < 0 && b.llh) b.llh.splice(at, -dl);
@@ -2906,21 +2933,45 @@ async function renderLayers(main, id, kind) {
       const i = sel.i, b = L.text.blocks[i];
       const upd = fn => e => { fn(e); change(); };
       if (b.kind === "text") {
+        // Part of the text highlighted (in the "Selected text" box, or on the design while typing):
+        // font, size and text colour change only those letters / lines.
+        const pr = textRange(b), fsW = b.fs || SIZE_EM[b.size] || 2.8;
+        // Typing on the design ends first; the toolbar is then redrawn to show the new value.
+        let redraw = false;
+        const endTyping = () => { if (editing) { finishTyping(); redraw = true; } };
+        const after = () => { if (redraw) { redraw = false; setTimeout(drawToolbar, 0); } };
+        const setFont = v => { endTyping(); if (pr) setPart(b, "fruns", "f", pr.s, pr.e, v, b.font || "sans"); else b.font = v; };
+        if (pr) {
+          const txt = b.text.slice(pr.s, pr.e).replace(/\s+/g, " ").trim();
+          kids.push(h("div", { class: "tb-part small" }, h("strong", {}, "✂ Only the highlighted part:"), " “" + (txt.length > 30 ? txt.slice(0, 30) + "…" : txt) + "” ",
+            h("span", { class: "muted" }, "Font, size and text colour change just these letters."),
+            tbBtn("Use the whole text", false, () => { typedRange = null; if (textBox && textBox.isConnected) textBox.setSelectionRange(0, 0); partKey = ""; drawToolbar(); }),
+            tbBtn("↺ Plain again", false, () => {
+              setPart(b, "cruns", "c", pr.s, pr.e, null, null); setPart(b, "fruns", "f", pr.s, pr.e, null, null); setPart(b, "zruns", "z", pr.s, pr.e, null, null);
+              change(); drawToolbar();
+            }, "Take this part's own font, size and colour away")));
+        }
         kids.push(
-          h("select", { title: "Font", onchange: e => {
+          h("select", { title: pr ? "Font of the highlighted part" : "Font", onchange: e => {
             if (e.target.value === FONT_MANAGE) {
-              e.target.value = b.font || "sans";
-              fontsDialog(f => { b.font = f.value; change(); drawToolbar(); }).then(() => drawToolbar());
+              e.target.value = pr ? partAt(b, "fruns", pr, b.font || "sans") : b.font || "sans";
+              fontsDialog(f => { setFont(f.value); change(); drawToolbar(); }).then(() => drawToolbar());
               return;
             }
-            b.font = e.target.value; change();
-          } }, fontOpts(b.font || "sans")),
-          h("label", { class: "tb-num", title: "Text size" }, "Size", h("input", { type: "number", min: 1, max: 30, step: 0.2, value: b.fs || SIZE_EM[b.size] || 2.8,
-            oninput: upd(e => { b.fs = clampN(Number(e.target.value) || 2.8, 1, 30); }) })),
+            setFont(e.target.value); change(); after();
+          } }, fontOpts(pr ? partAt(b, "fruns", pr, b.font || "sans") : b.font || "sans")),
+          h("label", { class: "tb-num", title: pr ? "Size of the highlighted part" : "Text size" }, "Size", h("input", { type: "number", min: 0.5, max: 60, step: 0.2,
+            value: pr ? Math.round(fsW * partAt(b, "zruns", pr, 1) * 10) / 10 : fsW,
+            oninput: upd(e => {
+              endTyping();
+              if (pr) { const v = Number(e.target.value); if (v > 0) setPart(b, "zruns", "z", pr.s, pr.e, Math.round(Math.min(5, Math.max(0.2, v / fsW)) * 100) / 100, 1); }
+              else b.fs = clampN(Number(e.target.value) || 2.8, 1, 30);
+            }) })),
           tbBtn("B", b.bold, () => { b.bold = !b.bold; b.wt = 0; change(); drawToolbar(); }, "Bold (for any thickness, use Spacing & thickness)"),
           tbBtn("I", b.italic, () => { b.italic = !b.italic; change(); drawToolbar(); }, "Italic"),
           ...[["left", "⇤"], ["center", "↔"], ["right", "⇥"]].map(([a, l]) => tbBtn(l, b.align === a, () => { b.align = b.align === a ? "" : a; change(); drawToolbar(); }, "Align " + a)),
-          colorIn(b.color, v => { b.color = v; change(); }, "Text"),
+          pr ? colorIn(partAt(b, "cruns", pr, b.color), v => { endTyping(); setPart(b, "cruns", "c", pr.s, pr.e, v, b.color); change(); after(); }, "Part")
+            : colorIn(b.color, v => { b.color = v; change(); }, "Text"),
           colorIn(b.bg, v => { b.bg = v; if (!b.bgOpacity) { b.bgOpacity = 100; drawToolbar(); } change(); }, "Box"),
           h("label", { class: "tb-num", title: "Box opacity" }, "Box", h("input", { type: "range", min: 0, max: 100, value: b.bgOpacity, style: "width:80px", oninput: upd(e => { b.bgOpacity = Number(e.target.value); }) })),
           h("label", { class: "tb-num", title: "Width in % of the screen (0 = fit the text)" }, "Width", h("input", { type: "number", min: 0, max: 100, step: 1, value: b.w || 0,
@@ -3355,9 +3406,10 @@ async function renderLayers(main, id, kind) {
           field("Selected text", textBox = h("textarea", { rows: 4, maxlength: 600, "data-i": String(sel.i),
             oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); },
             // Highlighting part of the text: the Spacing sliders then change only that part.
-            onselect: () => { if (spacingOpen) drawToolbar(); },
-            onkeyup: () => { if (spacingOpen) drawToolbar(); },
-            onmouseup: () => { if (spacingOpen) setTimeout(drawToolbar, 0); } }, b.text)),
+            onselect: () => { typedRange = null; partMaybeChanged(); },
+            onkeyup: () => partMaybeChanged(),
+            onmouseup: () => setTimeout(partMaybeChanged, 0),
+            ontouchend: () => setTimeout(partMaybeChanged, 300) }, b.text)),
           looksFields(b), timingFields(b)));
       }
       kids.push(h("div", { class: "ed-presets" }, h("div", { class: "small muted", style: "margin-bottom:.4rem" }, "Add text"),
@@ -4161,7 +4213,7 @@ async function renderLayers(main, id, kind) {
     if (location.hash === myHash) return; // still here (e.g. "Keep editing" on unsaved changes)
     // Leaving the design: the page goes back to normal (the choice is remembered for next time).
     document.documentElement.classList.remove("ed-hide-nav", "ed-roomy"); window.removeEventListener("wheel", onWheel);
-    finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("hashchange", stop); };
+    finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); document.removeEventListener("selectionchange", onSelChange); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("hashchange", stop); };
   window.addEventListener("hashchange", stop);
 }
 

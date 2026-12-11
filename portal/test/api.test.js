@@ -1004,6 +1004,20 @@ test("text and pictures: timeline rows and entrance/exit transitions are kept an
   assert.equal(wt[0].wt, 900);
   assert.deepEqual(wt[0].wruns, [{ s: 6, e: 10, wt: 850 }]);
   assert.equal(wt[1].wt, 0);
+  // Colour, font and size for parts of a text: bad values dropped; size is times the text's size (0.2-5).
+  const pt = sanitizeLayers({ text: { enabled: true, blocks: [{ kind: "text", text: "Big SALE today",
+    cruns: [{ s: 4, e: 8, c: "#FF0000" }, { s: 0, e: 3, c: "red" }],
+    fruns: [{ s: 4, e: 8, f: "serif" }, { s: 9, e: 14, f: "c:7" }, { s: 0, e: 3, f: "comic" }],
+    zruns: [{ s: 4, e: 8, z: 1.5 }, { s: 0, e: 3, z: 99 }, { s: 9, e: 14, z: 1 }] }] } }, () => true).text.blocks[0];
+  assert.deepEqual(pt.cruns, [{ s: 4, e: 8, c: "#ff0000" }]);
+  assert.deepEqual(pt.fruns, [{ s: 4, e: 8, f: "serif" }, { s: 9, e: 14, f: "c:7" }]);
+  assert.deepEqual(pt.zruns, [{ s: 4, e: 8, z: 1.5 }, { s: 0, e: 3, z: 5 }]);
+  // An uploaded font used only on a part goes to the TV; one that's gone falls back to the text's font.
+  const { withFonts } = require("../src/layers");
+  const wf = withFonts({ text: { blocks: [{ kind: "text", text: "Big SALE today", font: "sans", fruns: [{ s: 4, e: 8, f: "c:7" }, { s: 9, e: 14, f: "c:8" }] }] } },
+    id => (id === 7 ? { id: 7, name: "Brand", file: "f7.woff2" } : null));
+  assert.deepEqual(wf.fonts.map(f => f.id), [7]);
+  assert.deepEqual(wf.text.blocks[0].fruns, [{ s: 4, e: 8, f: "c:7" }]);
   // Vector shapes: kept without text; shape name, colours, see-through and border cleaned.
   const sh = sanitizeLayers({ text: { enabled: true, blocks: [{ kind: "shape", shape: "wave", w: 100, h: 18, fill: "#2563eb", fillOpacity: 40, stroke: "#facc15", sw: 1.5 },
     { kind: "shape", shape: "blob", fill: "red", sw: 99, fillOpacity: 300 }] } }, () => true).text.blocks;

@@ -209,13 +209,15 @@
     if (b.ls) t.style.letterSpacing = b.ls + "em";
     if (b.lh) t.style.lineHeight = String(b.lh);
     var ok = function (r) { return r && r.e > r.s; };
-    // Parts: letter spacing (b.runs: ls) and thickness (b.wruns: wt).
+    // Parts: letter spacing (b.runs: ls), thickness (b.wruns: wt), colour (b.cruns: c), font (b.fruns: f)
+    // and size (b.zruns: z, times the text's own size).
     var runs = (b.runs || []).filter(ok), wruns = (b.wruns || []).filter(ok);
+    var cruns = (b.cruns || []).filter(ok), fruns = (b.fruns || []).filter(ok), zruns = (b.zruns || []).filter(ok);
     var llh = b.llh || [];
     var anyLine = false;
     for (var k = 0; k < llh.length; k++) if (llh[k]) anyLine = true;
-    if (!runs.length && !wruns.length && !anyLine) { t.textContent = text; return; }
-    var all = runs.concat(wruns);
+    if (!runs.length && !wruns.length && !cruns.length && !fruns.length && !zruns.length && !anyLine) { t.textContent = text; return; }
+    var all = runs.concat(wruns, cruns, fruns, zruns);
     var covering = function (list, a, z) { var hit = null; list.forEach(function (r) { if (r.s <= a && r.e >= z) hit = r; }); return hit; };
     var pos = 0;
     text.split("\n").forEach(function (line, li) {
@@ -231,11 +233,15 @@
         var a = cuts[i], z = cuts[i + 1];
         if (z <= a) continue;
         var run = covering(runs, a, z), wr = covering(wruns, a, z);
+        var cr = covering(cruns, a, z), fr = covering(fruns, a, z), zr = covering(zruns, a, z);
         var seg = text.slice(a, z);
-        if (run || wr) {
+        if (run || wr || cr || fr || zr) {
           var sp = el("span", "", seg);
           if (run) sp.style.letterSpacing = run.ls + "em";
           if (wr) sp.style.fontWeight = String(wr.wt);
+          if (cr) sp.style.color = cr.c;
+          if (fr) sp.style.fontFamily = fontStack(fr.f);
+          if (zr) sp.style.fontSize = zr.z + "em";
           ln.appendChild(sp);
         } else ln.appendChild(document.createTextNode(seg));
       }
