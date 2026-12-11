@@ -102,3 +102,6 @@
 .so-under { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 /* A stretched picture (its own height): the picture and its effects wrapper fill the box. */
 .so-image.so-hfix .so-fx-in { height: 100%; }
+/* Text with moved corners: the padding and box move to the inner box that gets reshaped. */
+.so-text.so-warped { padding: 0; }
+.so-warp { display: block; padding: .25em .5em; border-radius: .15em; }

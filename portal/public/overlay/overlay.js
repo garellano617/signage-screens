@@ -109,7 +109,7 @@
   // Moved corners (shapes and pictures): b.quad = [x, y] of the top-left, top-right, bottom-right and bottom-left
   // corners, as fractions of the box (0..1 = the box itself). Drawn with a perspective transform (like pinning the
   // corners of a printed picture to new spots). Works out the numbers in pixels, so it's redone when the box changes size.
-  function quadOn(b) { return (b.kind === "shape" || b.kind === "image") && b.quad && b.quad.length === 8; }
+  function quadOn(b) { return (b.kind === "shape" || b.kind === "image" || b.kind === "text") && b.quad && b.quad.length === 8; }
   function warpMatrix(q, W, H) {
     var x0 = q[0] * W, y0 = q[1] * H, x1 = q[2] * W, y1 = q[3] * H, x2 = q[4] * W, y2 = q[5] * H, x3 = q[6] * W, y3 = q[7] * H;
     var dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
@@ -494,6 +494,14 @@
         if (b.above) t.style.zIndex = "2";
         if (b.fx && b.fx !== "none") textFx(t, b);
         t.style.background = rgba(b.bg, b.bgOpacity || 0);
+        // Text with moved corners: the words and their box go in an inner box, which is the part that's reshaped.
+        if (b.kind === "text" && quadOn(b)) {
+          var wrap = el("div", "so-warp");
+          while (t.firstChild) wrap.appendChild(t.firstChild);
+          wrap.style.background = t.style.background; t.style.background = "";
+          t.appendChild(wrap);
+          t.className += " so-warped";
+        }
         if (free) { t.style.left = b.x + "%"; t.style.top = b.y + "%"; }
         else {
           if (/^bottom/.test(b.position)) avoid(t, "bottom", 6);

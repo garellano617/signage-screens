@@ -2005,7 +2005,7 @@ async function renderLayers(main, id, kind) {
   }
   function placeQuad() {
     const host = preview.parentNode, b = isSel("block") ? L.text.blocks[sel.i] : null, node = b && blockNodes[sel.i];
-    const on = cornerMode && b && (b.kind === "shape" || b.kind === "image") && !b.pin && !b.locked && multi.size < 2 && node;
+    const on = cornerMode && b && (b.kind === "shape" || b.kind === "image" || b.kind === "text") && !b.pin && !b.locked && multi.size < 2 && node;
     if (!on || !host) { quadBox.hidden = true; return; }
     if (quadBox.parentNode !== host) host.append(quadBox);
     const r = node.getBoundingClientRect(), hb = host.getBoundingClientRect(), q = b.quad || PLAIN_QUAD;
@@ -2895,7 +2895,7 @@ async function renderLayers(main, id, kind) {
         kids.push(h("span", { class: "tb-group", title: "Stretch and reshape" },
           tbBtn("⇔ Free stretch", freeStretch, () => { freeStretch = !freeStretch; drawToolbar(); if (freeStretch) toast("Free stretch on: corners change the width and height separately. On a keyboard you can also hold Shift while dragging a corner."); },
             "Corners change the width and height separately (same as holding Shift while you drag a corner)"),
-          b.kind === "shape" || b.kind === "image" ? tbBtn("◇ Move corners", cornerMode, () => {
+          b.kind === "shape" || b.kind === "image" || b.kind === "text" ? tbBtn("◇ Move corners", cornerMode, () => {
             cornerMode = !cornerMode; drawToolbar(); placeFrame();
             if (cornerMode) toast("Drag any corner dot to reshape it. Tap ◇ Move corners again when you're done.");
           }, "Drag each corner on its own to reshape it (slant, taper, perspective)") : null,

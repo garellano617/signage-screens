@@ -206,8 +206,8 @@ function sanitizeLayers(input, checkImage) {
       ...(kind === "image" && Number(b.h) > 0 ? { h: numf(b.h, 0.5, 400, 0) } : {}),
       // Text stretched wider (> 1) or narrower (< 1) than its font.
       ...(kind === "text" && Number(b.sx) > 0 && Math.abs(Number(b.sx) - 1) > 0.005 ? { sx: Math.round(numf(b.sx, 0.1, 10, 1) * 1000) / 1000 } : {}),
-      // Shapes and pictures with moved corners: [x, y] × 4 (top-left, top-right, bottom-right, bottom-left) as fractions of the box.
-      ...((kind === "image" || kind === "shape") && cleanQuad(b.quad) ? { quad: cleanQuad(b.quad) } : {}),
+      // Shapes, pictures and text with moved corners: [x, y] × 4 (top-left, top-right, bottom-right, bottom-left) as fractions of the box.
+      ...((kind === "image" || kind === "shape" || kind === "text") && cleanQuad(b.quad) ? { quad: cleanQuad(b.quad) } : {}),
       // Widgets: their box's height (in % of the screen width, like w).
       ...(kind === "widget" ? { h: numf(b.h, 2, 100, 17) } : {}),
       // Videos: their box (h in % of the screen width, like w), how they fill it, and sound (TV only; one video at a time).
