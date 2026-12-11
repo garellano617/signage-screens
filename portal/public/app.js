@@ -2636,6 +2636,97 @@ async function renderLayers(main, id, kind) {
   // Zoom: Ctrl + mouse wheel (or a touchpad pinch) zooms only the design, never the page. 25 % to 400 %.
   let zoom = 1;
   const zoomBox = h("div", { class: "ed-zoom" }, canvas);
+
+  // ---------- drag a box to select several ----------
+  // Press on an empty part of the design (or on a pinned background) and drag: everything fully inside the box
+  // gets selected, ready for "🔒 Group". Mouse: just drag. Touch: hold still a moment first (a quick swipe still scrolls).
+  // Shift / Ctrl adds to what is already selected.
+  const marquee = h("div", { class: "ed-marquee", hidden: true });
+  zoomBox.append(marquee);
+  let boxSel = null;
+  const BOX_SKIP = ".ed-frame, .ed-ruler, .ed-ruler-corner, .ed-guide, .ed-chip, .ed-q, .ed-h, .ed-rot";
+  zoomBox.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || editing || boxSel) return;
+    const t = e.target;
+    if (!preview.contains(t) || t.closest(BOX_SKIP)) return;
+    const node = t.closest(".so-text");
+    if (node && !node.classList.contains("ed-pinned")) return;
+    const touch = e.pointerType !== "mouse";
+    boxSel = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, active: false, touch,
+      add: e.shiftKey || e.ctrlKey || e.metaKey || multiMode, prev: selectedBlocks(), timer: 0 };
+    if (touch) boxSel.timer = setTimeout(() => { if (boxSel) { boxOn(); if (navigator.vibrate) navigator.vibrate(15); } }, 350);
+    window.addEventListener("pointermove", boxMove);
+    window.addEventListener("pointerup", boxEnd);
+    window.addEventListener("pointercancel", boxEnd);
+  }, true);
+  // Once the box is showing, a finger drag draws it instead of scrolling the page.
+  zoomBox.addEventListener("touchmove", e => { if (boxSel && boxSel.active) e.preventDefault(); }, { passive: false });
+  zoomBox.addEventListener("contextmenu", e => { if (boxSel) e.preventDefault(); });
+  function boxOn() {
+    boxSel.active = true;
+    document.body.classList.add("ed-boxing");
+    marquee.hidden = false;
+    drawBox();
+  }
+  function drawBox() {
+    const z = zoomBox.getBoundingClientRect();
+    const l = Math.min(boxSel.sx, boxSel.x), tp = Math.min(boxSel.sy, boxSel.y);
+    Object.assign(marquee.style, { left: (l - z.left + zoomBox.scrollLeft) + "px", top: (tp - z.top + zoomBox.scrollTop) + "px",
+      width: Math.abs(boxSel.x - boxSel.sx) + "px", height: Math.abs(boxSel.y - boxSel.sy) + "px" });
+  }
+  function boxMove(ev) {
+    if (!boxSel || ev.pointerId !== boxSel.id) return;
+    boxSel.x = ev.clientX; boxSel.y = ev.clientY;
+    const far = Math.abs(ev.clientX - boxSel.sx) + Math.abs(ev.clientY - boxSel.sy);
+    if (!boxSel.active) {
+      // Touch: moving before the hold is up means scrolling, not a box.
+      if (boxSel.touch) { if (far > 10) boxStop(); return; }
+      if (far < 6) return;
+      boxOn();
+    }
+    ev.preventDefault();
+    drawBox();
+  }
+  function boxStop() {
+    if (!boxSel) return;
+    clearTimeout(boxSel.timer);
+    window.removeEventListener("pointermove", boxMove);
+    window.removeEventListener("pointerup", boxEnd);
+    window.removeEventListener("pointercancel", boxEnd);
+    document.body.classList.remove("ed-boxing");
+    marquee.hidden = true;
+    boxSel = null;
+  }
+  function boxEnd(ev) {
+    if (!boxSel || ev.pointerId !== boxSel.id) return;
+    const b = boxSel;
+    boxStop();
+    if (!b.active || ev.type === "pointercancel") return;
+    const x1 = Math.min(b.sx, b.x) - 2, x2 = Math.max(b.sx, b.x) + 2, y1 = Math.min(b.sy, b.y) - 2, y2 = Math.max(b.sy, b.y) + 2;
+    const picked = L.text.blocks.filter((x, i) => {
+      const n = blockNodes[i];
+      if (!n || x.pin || sceneLockedB(x) || getComputedStyle(n).visibility === "hidden") return false;
+      const r = n.getBoundingClientRect();
+      return r.width > 0 && r.left >= x1 && r.right <= x2 && r.top >= y1 && r.bottom <= y2;
+    });
+    selectMany(picked, b.add ? b.prev : []);
+  }
+  /** Select all of these at once (locked groups come along whole), plus the ones in keep. */
+  function selectMany(list, keep) {
+    const set = new Set(keep);
+    list.forEach(x => grpOf(x).forEach(y => set.add(y)));
+    const all = L.text.blocks.filter(x => set.has(x));
+    if (!all.length) { select(null); return; }
+    select({ type: "block", i: L.text.blocks.indexOf(all[all.length - 1]) }, true);
+    if (all.length > 1) {
+      multi = set;
+      blockNodes.forEach((n, i) => n && n.classList.toggle("ed-selected", isSelB(i)));
+      placeFrame(); drawToolbar();
+      const one = all[0].grp && all.every(x => x.grp === all[0].grp);
+      if (!one) toast(all.length + " selected. Tap 🔒 Group to keep them together.");
+    }
+    drawTimeline();
+  }
   const zoomLbl = h("button", { type: "button", class: "small zoom-lbl", title: "Back to 100% (Ctrl + mouse wheel zooms the design)", onclick: () => setZoom(1) }, "100%");
   function sizeCanvas() {
     canvas.style.width = zoom === 1 ? "" : "calc(" + ((portrait ? 56.25 : 100) * zoom) + "% + " + (G.rulers ? 20 : 0) + "px)";

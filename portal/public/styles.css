@@ -773,3 +773,6 @@ dialog.fonts-dlg { width: min(620px, calc(100vw - 24px)); }
 .tl-fold { border: 0; background: none; padding: 0 .15rem; font-size: .85rem; line-height: 1; cursor: pointer; color: inherit; min-height: 0; }
 .tl-foldrow .tl-name { font-weight: 600; }
 .tl-clip.tl-folded { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.18) 0 6px, transparent 6px 12px); }
+/* Drag a box on the design to select several */
+.ed-marquee { position: absolute; border: 1.5px dashed #a855f7; background: rgba(168,85,247,.12); pointer-events: none; z-index: 30; border-radius: 2px; }
+body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-select: none !important; }
