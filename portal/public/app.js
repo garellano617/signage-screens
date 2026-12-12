@@ -2266,9 +2266,9 @@ async function renderLayers(main, id, kind) {
     if (editing) finishTyping();
     setPlaying(false);
     if (!isSel("block", i) || multi.size) select({ type: "block", i });
-    editing = { i, b, node, before: b.text, runs: JSON.stringify([b.runs, b.wruns, b.llh]) };
-    // Plain words while typing (per-part spacing comes back when done).
-    node.replaceChildren(document.createTextNode(b.text));
+    editing = { i, b, node, before: b.text, parts: JSON.stringify(TYPE_PARTS.map(k => b[k] || [])) };
+    // The words keep their look while typing: each part's font, size, colour, spacing and placement stay on screen.
+    drawTyping();
     node.style.visibility = "visible";
     node.classList.add("ed-typing");
     frame.classList.add("typing");
@@ -2280,24 +2280,99 @@ async function renderLayers(main, id, kind) {
     const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(range);
     toast("Type the new words. Click outside to finish (Esc cancels).");
   }
-  const typedText = node => node.innerText.replace(/\r/g, "").replace(/\n$/, "").slice(0, 600);
-  function onTypingInput() {
-    if (!editing) return;
-    const { b, node } = editing, old = b.text;
-    b.text = typedText(node);
+  const TYPE_PARTS = ["runs", "wruns", "cruns", "fruns", "zruns", "yruns", "llh"];
+  /** Draw the text being typed with all its parts' looks (same drawing as the TV). */
+  function drawTyping() {
+    const { b, node } = editing;
+    node.replaceChildren();
+    SignageOverlay.fillText(node, b);
+    if (!node.firstChild) node.appendChild(document.createTextNode(""));
+    // A new line at the very end needs something after it, or the cursor can only sit before it.
+    if (/\n$/.test(b.text) && !node.querySelector(".so-line")) node.appendChild(document.createTextNode("​"));
+  }
+  const ZW = /​/g;
+  /**
+   * The words in the text being typed, as the design stores them: lines (.so-line) joined by "\n", <br> = "\n",
+   * no zero-width spaces (those only hold empty lines open). pts: [node, offset] points (caret / selection ends)
+   * to turn into character positions.
+   */
+  function typedModel(host, pts) {
+    let out = "", first = true;
+    const at = pts.map(() => -1);
+    const mark = (n, k) => pts.forEach((q, j) => { if (q && q[0] === n && q[1] === k) at[j] = out.length; });
+    const visit = n => {
+      if (n.nodeType === 3) {
+        pts.forEach((q, j) => { if (q && q[0] === n) at[j] = out.length + n.data.slice(0, q[1]).replace(ZW, "").length; });
+        out += n.data.replace(ZW, ""); return;
+      }
+      if (n.nodeName === "BR") { out += "\n"; return; }
+      n.childNodes.forEach((c, k) => { mark(n, k); visit(c); });
+      mark(n, n.childNodes.length);
+    };
+    host.childNodes.forEach((c, k) => {
+      mark(host, k);
+      if (c.nodeType === 1 && c.classList.contains("so-line")) { if (!first) out += "\n"; first = false; }
+      visit(c);
+    });
+    mark(host, host.childNodes.length);
+    return { text: out.replace(/\r/g, ""), at };
+  }
+  /** Put the typing cursor at character position pos (as the design stores the words). */
+  function placeCaret(host, pos) {
+    let left = pos, hit = null, first = true;
+    const walk = n => {
+      if (hit) return;
+      if (n.nodeType === 3) {
+        const len = n.data.replace(ZW, "").length;
+        // At the end of words that end with a new line: the cursor goes after it (into the next bit).
+        if (left < len || (left === len && !/\n$/.test(n.data))) hit = [n, /​/.test(n.data) ? 0 : left]; else left -= len;
+        return;
+      }
+      n.childNodes.forEach(walk);
+    };
+    for (const c of host.childNodes) {
+      if (hit) break;
+      if (c.nodeType === 1 && c.classList.contains("so-line")) { if (!first) left -= 1; first = false; }
+      walk(c);
+    }
+    const r = document.createRange();
+    if (hit) { r.setStart(hit[0], Math.min(hit[1], hit[0].data.length)); r.collapse(true); } else { r.selectNodeContents(host); r.collapse(false); }
+    const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r);
+  }
+  /** The selection inside the text being typed, as character positions [start, end] (or null). */
+  function typedSel() {
+    const sl = getSelection(), host = editing && editing.node;
+    if (!host || !sl || !sl.rangeCount || !host.contains(sl.anchorNode) || !host.contains(sl.focusNode)) return null;
+    const m = typedModel(host, [[sl.anchorNode, sl.anchorOffset], [sl.focusNode, sl.focusOffset]]);
+    if (m.at[0] < 0 || m.at[1] < 0) return null;
+    return [Math.min(m.at[0], m.at[1]), Math.max(m.at[0], m.at[1])];
+  }
+  /** After the words changed: store them, keep each part on its words, redraw with the looks, cursor back in place. */
+  function typingChanged(text, caret) {
+    const { b } = editing, old = b.text;
+    b.text = text.slice(0, 600);
     remapSpacing(b, old, b.text);
+    drawTyping();
+    placeCaret(editing.node, Math.min(caret, b.text.length));
     // The text box in the side panel follows along.
     if (textBox && textBox.isConnected && textBox.dataset.i === String(editing.i)) textBox.value = b.text;
     dirty = true; saveBtn.textContent = "Save changes";
   }
+  let composing = false;
+  function onTypingInput() {
+    if (!editing || composing) return;
+    const sl = getSelection(), host = editing.node;
+    const m = typedModel(host, [sl && sl.rangeCount && host.contains(sl.focusNode) ? [sl.focusNode, sl.focusOffset] : null]);
+    typingChanged(m.text, m.at[0] >= 0 ? m.at[0] : m.text.length);
+  }
   function finishTyping(cancel) {
     if (!editing) return;
-    const { b, node, before, i } = editing;
+    const editing0 = editing, { b, node, before, i } = editing;
     editing = null;
     node.contentEditable = "false"; node.removeAttribute("contenteditable");
     node.classList.remove("ed-typing"); frame.classList.remove("typing");
     const sl = getSelection(); if (sl && node.contains(sl.anchorNode)) sl.removeAllRanges();
-    if (cancel) { const t = b.text; b.text = before; remapSpacing(b, t, before); }
+    if (cancel) { b.text = before; JSON.parse(editing0.parts).forEach((v, k) => { b[TYPE_PARTS[k]] = v; }); }
     if (!b.text.trim()) {
       // No words left: the text is removed (Undo brings it back).
       L.text.blocks.splice(L.text.blocks.indexOf(b), 1); sel = null; change(); select(null);
@@ -2309,11 +2384,20 @@ async function renderLayers(main, id, kind) {
     drawSide(); if (!toolbar.contains(document.activeElement)) drawToolbar();
     void i;
   }
-  preview.addEventListener("input", e => { if (editing && e.target === editing.node) onTypingInput(); });
+  preview.addEventListener("input", e => { if (editing && editing.node.contains(e.target)) onTypingInput(); });
+  // Typing with an input method (accents, Asian languages…): redraw once the letters are chosen.
+  preview.addEventListener("compositionstart", () => { composing = true; });
+  preview.addEventListener("compositionend", () => { composing = false; if (editing) onTypingInput(); });
   preview.addEventListener("keydown", e => {
     if (!editing || e.target !== editing.node) return;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finishTyping(true); }
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); finishTyping(); }
+    else if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      const r = typedSel(), t = editing.b.text;
+      if (!r || t.length >= 600) return;
+      typingChanged(t.slice(0, r[0]) + "\n" + t.slice(r[1]), r[0] + 1);
+    }
     else if (!e.ctrlKey && !e.metaKey && editing.node.innerText.length >= 600 && e.key.length === 1) e.preventDefault();
   });
   // Pasting: only the words, never formatting.
@@ -2823,9 +2907,8 @@ async function renderLayers(main, id, kind) {
     if (!editing) return;
     const sl = getSelection(), node = editing.node;
     if (!sl || !sl.rangeCount || !node.contains(sl.anchorNode) || !node.contains(sl.focusNode)) return;
-    const r = sl.getRangeAt(0), pre = document.createRange();
-    pre.selectNodeContents(node); pre.setEnd(r.startContainer, r.startOffset);
-    const s0 = pre.toString().length, e0 = s0 + r.toString().length;
+    const ts = typedSel(); if (!ts) return;
+    const s0 = ts[0], e0 = ts[1];
     // All of it highlighted (as typing starts) = the whole text, not a part.
     typedRange = e0 > s0 && !(s0 === 0 && e0 >= editing.b.text.length) ? { i: editing.i, s: s0, e: e0, text: editing.b.text } : null;
     if (textBox && textBox.isConnected && textBox.dataset.i === String(editing.i)) textBox.setSelectionRange(0, 0);
@@ -2858,9 +2941,15 @@ async function renderLayers(main, id, kind) {
     if (!PARTS.some(k => b[k] && b[k].length) && !(b.llh && b.llh.some(Boolean))) return;
     let p = 0; while (p < a.length && p < z.length && a[p] === z[p]) p++;
     let q = 0; while (q < a.length - p && q < z.length - p && a[a.length - 1 - q] === z[z.length - 1 - q]) q++;
-    const d = z.length - a.length, endOld = a.length - q;
+    const d = z.length - a.length;
+    let endOld = a.length - q;
+    // Pure insertion: the same letters could have gone in a bit earlier (e.g. a new line typed between two lines).
+    // Take the earliest spot, so a part right after it moves along instead of taking in the new words.
+    if (d > 0 && endOld === p) { while (p > 0 && a[p - 1] === z[p - 1 + d]) p--; endOld = p; }
     const mv = x => x <= p ? x : x >= endOld ? x + d : Math.min(x, z.length - q);
-    PARTS.forEach(k => { if (b[k]) b[k] = b[k].map(r => Object.assign({}, r, { s: mv(r.s), e: mv(r.e) })).filter(r => r.e > r.s); });
+    // Letters typed right at the end of a part take that part's look (like a word processor).
+    const mvEnd = r => (d > 0 && endOld === p && r.e === p && r.s < p ? r.e + d : mv(r.e));
+    PARTS.forEach(k => { if (b[k]) b[k] = b[k].map(r => Object.assign({}, r, { s: mv(r.s), e: mvEnd(r) })).filter(r => r.e > r.s); });
     const nl = t => t.split("\n").length - 1, dl = nl(z) - nl(a), at = lineOf(a, p) + 1;
     if (dl > 0) (b.llh = b.llh || []).splice(at, 0, ...Array(dl).fill(null));
     else if (dl < 0 && b.llh) b.llh.splice(at, -dl);
