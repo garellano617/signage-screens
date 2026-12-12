@@ -781,3 +781,11 @@ body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-se
 .tb-place { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .tb-place .tb-nudge { display: inline-flex; align-items: center; gap: .4rem; }
 .tb-place .tb-nudge input { width: 140px; }
+/* Right-click on highlighted words: line / letter spacing */
+.ctx-text { min-width: 270px; }
+.ctx-text .ctx-head { font-size: .8rem; font-weight: 600; opacity: .85; padding: .3rem .4rem .2rem; }
+.ctx-text .ctx-row { display: flex; align-items: center; gap: .35rem; padding: .2rem .4rem; flex-wrap: wrap; }
+.ctx-text .ctx-row input[type=range] { flex: 1; }
+.ctx-text .ctx-val { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.ctx-text button.small { background: rgba(255,255,255,.08); color: inherit; border-color: rgba(255,255,255,.18); }
+.ctx-text button.small:hover { background: rgba(255,255,255,.16); }

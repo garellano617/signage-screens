@@ -998,6 +998,9 @@ test("text and pictures: timeline rows and entrance/exit transitions are kept an
   assert.equal(sp.ls, 2);
   assert.equal(sp.lh, 0.5);
   assert.deepEqual(sp.runs, [{ s: 6, e: 13, ls: 0.4 }]);
+  // Fine letter spacing (0.01 em steps) is kept as it is.
+  const fine = sanitizeLayers({ text: { enabled: true, blocks: [{ kind: "text", text: "abc", ls: 0.15, runs: [{ s: 0, e: 2, ls: 0.02 }] }] } }, () => true).text.blocks[0];
+  assert.deepEqual([fine.ls, fine.runs[0].ls], [0.15, 0.02]);
   assert.deepEqual(sp.llh, [null, 1.6, null, 4]);
   // Thickness: whole text 100-900 (0 = bold / normal) and parts.
   const wt = sanitizeLayers({ text: { enabled: true, blocks: [{ kind: "text", text: "CARNE BEEF", wt: 2000, wruns: [{ s: 6, e: 10, wt: 850 }, { s: 1, e: 1, wt: 300 }] }, { kind: "text", text: "x", wt: "abc" }] } }, () => true).text.blocks;

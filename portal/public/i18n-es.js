@@ -260,3 +260,15 @@ Object.assign(window.I18N_ES.exact, {
   "Raise or lower the highlighted part": "Subir o bajar la parte resaltada",
   "Take this part's own font, size, colour and placement away": "Quita la fuente, el tamaño, el color y la posición propios de esta parte"
 });
+Object.assign(window.I18N_ES.exact, {
+  "− Closer": "− Más juntas", "+ Further": "+ Más separadas",
+  "Bring these lines closer together": "Junta más estas líneas", "Move these lines further apart": "Separa más estas líneas",
+  "Space between these lines": "Espacio entre estas líneas",
+  "Tight": "Juntas", "Loose": "Separadas", "Double": "Doble",
+  "Lines almost touching": "Líneas casi tocándose", "Same as the rest of the text": "Igual que el resto del texto",
+  "More room between lines": "Más espacio entre líneas", "Lots of room between lines": "Mucho espacio entre líneas",
+  "↔ Letter spacing (highlighted letters)": "↔ Espacio entre letras (letras resaltadas)",
+  "Letters closer together": "Letras más juntas", "Letters further apart": "Letras más separadas",
+  "Copy": "Copiar", "Cut": "Cortar"
+});
+window.I18N_ES.patterns.push(["↕ Space between lines {0}–{1}", "↕ Espacio entre las líneas {0}–{1}"], ["↕ Line spacing (line {0})", "↕ Interlineado (línea {0})"]);

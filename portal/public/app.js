@@ -1770,10 +1770,16 @@ async function renderLayers(main, id, kind) {
   }
   document.addEventListener("pointerdown", e => { if (ctxMenu && !ctxMenu.contains(e.target)) closeMenu(); }, true);
   // (not when the design itself scrolled a little to stay still under the pointer)
-  window.addEventListener("scroll", () => { if (Date.now() - steadyAt > 300) closeMenu(); }, true);
+  // (the spacing menu for highlighted words stays: the toolbar above can change size and shift the page while it is open)
+  window.addEventListener("scroll", () => { if (ctxMenu && ctxMenu.classList.contains("ctx-text")) return; if (Date.now() - steadyAt > 300) closeMenu(); }, true);
   window.addEventListener("hashchange", closeMenu);
   preview.addEventListener("contextmenu", e => {
     e.preventDefault();
+    // Typing on the design with words highlighted: spacing menu for those lines / letters.
+    if (editing && editing.node.contains(e.target)) {
+      const ts = typedSel();
+      if (ts && ts[1] > ts[0]) { textMenu(e.clientX, e.clientY, editing.b, ts[0], ts[1]); return; }
+    }
     const node = e.target.closest(".so-text"), i = node ? blockNodes.indexOf(node) : -1;
     if (i >= 0 && !isSelB(i)) select({ type: "block", i });
     const box = pvOverlay.getBoundingClientRect();
@@ -2317,8 +2323,19 @@ async function renderLayers(main, id, kind) {
     mark(host, host.childNodes.length);
     return { text: out.replace(/\r/g, ""), at };
   }
-  /** Put the typing cursor at character position pos (as the design stores the words). */
-  function placeCaret(host, pos) {
+  /** Put the typing cursor at character position pos (as the design stores the words); with end: highlight pos..end. */
+  function placeCaret(host, pos, end) {
+    if (end !== undefined && end > pos) {
+      const a = pointAt(host, pos), z = pointAt(host, end);
+      if (a && z) { const r = document.createRange(); r.setStart(a[0], a[1]); r.setEnd(z[0], z[1]); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); return; }
+    }
+    const hit = pointAt(host, pos);
+    const r = document.createRange();
+    if (hit) { r.setStart(hit[0], hit[1]); r.collapse(true); } else { r.selectNodeContents(host); r.collapse(false); }
+    const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r);
+  }
+  /** The [text node, offset] at character position pos in the text being typed (or null past the end). */
+  function pointAt(host, pos) {
     let left = pos, hit = null, first = true;
     const walk = n => {
       if (hit) return;
@@ -2335,9 +2352,7 @@ async function renderLayers(main, id, kind) {
       if (c.nodeType === 1 && c.classList.contains("so-line")) { if (!first) left -= 1; first = false; }
       walk(c);
     }
-    const r = document.createRange();
-    if (hit) { r.setStart(hit[0], Math.min(hit[1], hit[0].data.length)); r.collapse(true); } else { r.selectNodeContents(host); r.collapse(false); }
-    const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r);
+    return hit ? [hit[0], Math.min(hit[1], hit[0].data.length)] : null;
   }
   /** The selection inside the text being typed, as character positions [start, end] (or null). */
   function typedSel() {
@@ -3001,6 +3016,75 @@ async function renderLayers(main, id, kind) {
   }
 
   /**
+   * Right-click on highlighted words (in the "Selected text" box, or on the design while typing): line spacing for
+   * just those lines (closer together / further apart), letter spacing for those letters, copy and cut.
+   * The menu stays open so +/- can be tapped several times; the highlight stays.
+   */
+  function textMenu(x, y, b, s, e) {
+    closeMenu();
+    const typing = !!editing;
+    const l0 = lineOf(b.text, s), l1 = lineOf(b.text, Math.max(s, e - 1));
+    const wholeLh = () => b.lh || NORMAL_LH;
+    const lhNow = () => (b.llh || [])[l0] || wholeLh();
+    const val = h("span", { class: "ctx-val" });
+    const showVal = () => { val.textContent = lhNow().toFixed(1) + "×"; slider.value = lhNow(); };
+    // After a change: redraw (keeping the words highlighted while typing on the design).
+    const redraw = () => {
+      change();
+      if (typing && editing) { drawTyping(); placeCaret(editing.node, s, e); }
+      showVal(); drawToolbar();
+    };
+    const setLh = v => {
+      v = Math.round(Math.min(3, Math.max(0.5, v)) * 10) / 10;
+      b.llh = b.llh || [];
+      for (let l = l0; l <= l1; l++) b.llh[l] = Math.abs(v - wholeLh()) < 0.05 ? null : v;
+      redraw();
+    };
+    const lsAt = () => { const r = (b.runs || []).find(q => q.s <= s && q.e > s); return r ? r.ls : b.ls || 0; };
+    const setLs = v => { setRun(b, s, e, Math.round(Math.min(1, Math.max(-0.1, v)) * 100) / 100); redraw(); };
+    const btn = (label, fn, title) => h("button", { type: "button", class: "small", title: title || label, onclick: fn }, label);
+    const slider = h("input", { type: "range", min: 0.5, max: 3, step: 0.1, value: lhNow(), "aria-label": "Space between these lines",
+      oninput: ev => setLh(Number(ev.target.value)) });
+    const multi = l1 > l0;
+    const words = b.text.slice(s, e);
+    const row = (icon, label, fn) => h("button", { type: "button", class: "ctx-item", onclick: () => { closeMenu(); fn(); } },
+      h("span", { class: "ctx-ic", "aria-hidden": "true" }, icon), h("span", { class: "ctx-label" }, label));
+    ctxMenu = h("div", { class: "ctx-menu ctx-text", role: "menu",
+      // Clicking in the menu doesn't take the cursor away from the words (so the highlight and typing stay).
+      onpointerdown: ev => { if (!(ev.target.matches && ev.target.matches("input"))) ev.preventDefault(); } },
+      h("div", { class: "ctx-head" }, multi ? "↕ Space between lines " + (l0 + 1) + "–" + (l1 + 1) : "↕ Line spacing (line " + (l0 + 1) + ")"),
+      h("div", { class: "ctx-row" },
+        btn("− Closer", () => setLh(lhNow() - 0.1), "Bring these lines closer together"),
+        val,
+        btn("+ Further", () => setLh(lhNow() + 0.1), "Move these lines further apart")),
+      h("div", { class: "ctx-row" }, slider),
+      h("div", { class: "ctx-row ctx-presets" },
+        btn("Tight", () => setLh(0.9), "Lines almost touching"),
+        btn("Normal", () => setLh(wholeLh()), "Same as the rest of the text"),
+        btn("Loose", () => setLh(1.6), "More room between lines"),
+        btn("Double", () => setLh(2.2), "Lots of room between lines")),
+      h("hr"),
+      h("div", { class: "ctx-head" }, "↔ Letter spacing (highlighted letters)"),
+      h("div", { class: "ctx-row" },
+        btn("− Closer", () => setLs(lsAt() - 0.02), "Letters closer together"),
+        btn("+ Further", () => setLs(lsAt() + 0.02), "Letters further apart"),
+        btn("Normal", () => setLs(b.ls || 0), "Same as the rest of the text")),
+      h("hr"),
+      row("⧉", "Copy", () => { if (navigator.clipboard) navigator.clipboard.writeText(words).catch(() => {}); }),
+      typing ? null : row("✂", "Cut", () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(words).catch(() => {});
+        const old = b.text; b.text = old.slice(0, s) + old.slice(e); remapSpacing(b, old, b.text);
+        if (textBox && textBox.isConnected) { textBox.value = b.text; textBox.setSelectionRange(s, s); }
+        change(); drawToolbar();
+      }));
+    document.body.append(ctxMenu);
+    showVal();
+    const r = ctxMenu.getBoundingClientRect();
+    ctxMenu.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + "px";
+    ctxMenu.style.top = Math.max(6, y + r.height > innerHeight - 6 ? y - r.height : y) + "px";
+  }
+
+  /**
    * Where a part sits in its line (handy when it's smaller or bigger than the rest): top, middle or bottom of the
    * line's letters, or raised / lowered by any amount (b.yruns v: "top" / "middle" / "bottom" / em, + = higher).
    */
@@ -3522,7 +3606,14 @@ async function renderLayers(main, id, kind) {
             onselect: () => { typedRange = null; partMaybeChanged(); },
             onkeyup: () => partMaybeChanged(),
             onmouseup: () => setTimeout(partMaybeChanged, 0),
-            ontouchend: () => setTimeout(partMaybeChanged, 300) }, b.text)),
+            ontouchend: () => setTimeout(partMaybeChanged, 300),
+            // Right-click on highlighted words: line spacing for those lines, letter spacing for those letters.
+            oncontextmenu: e => {
+              const t = e.currentTarget, s0 = t.selectionStart, e0 = t.selectionEnd;
+              if (e0 <= s0) return;
+              e.preventDefault();
+              textMenu(e.clientX, e.clientY, b, s0, e0);
+            } }, b.text)),
           looksFields(b), timingFields(b)));
       }
       kids.push(h("div", { class: "ed-presets" }, h("div", { class: "small muted", style: "margin-bottom:.4rem" }, "Add text"),

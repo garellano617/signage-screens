@@ -14,6 +14,8 @@ const clip = (v, n) => String(v == null ? "" : v).slice(0, n);
 const color = (v, d) => (/^#[0-9a-fA-F]{6}$/.test(v || "") ? String(v).toLowerCase() : d);
 const pick = (v, list, d) => (list.includes(v) ? v : d);
 const num = (v, min, max, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
+/** Letter spacing in em, -0.2 to 2, to 0.01 (fine steps: 0.1 em is a big jump). */
+const ls2 = v => { const n = Math.round(Number(v) * 100) / 100; return v !== null && v !== "" && Number.isFinite(n) ? Math.min(2, Math.max(-0.2, n)) : 0; };
 /** Settings for parts of a text: [{ s, e, ...value }] by character position (up to 200 parts). */
 const partRuns = (list, val) => (Array.isArray(list) ? list.slice(0, 200).filter(r => r && typeof r === "object")
   .map(r => Object.assign({ s: num(r.s, 0, 600, 0), e: num(r.e, 0, 600, 0) }, val(r))).filter(r => r.e > r.s) : []);
@@ -251,9 +253,9 @@ function sanitizeLayers(input, checkImage) {
       sOut: sceneIds.has(Number(b.sc)) && !!b.sOut,
       // Spacing (text): letter spacing in em and line spacing (0 = normal) for the whole text; letter spacing for
       // parts (character positions s..e) and line spacing per line (null = the text's own).
-      ls: kind === "text" ? numf(b.ls, -0.2, 2, 0) : 0,
+      ls: kind === "text" ? ls2(b.ls) : 0,
       lh: kind === "text" ? (v => (v && v < 0.5 ? 0.5 : v))(numf(b.lh, 0, 4, 0)) : 0,
-      runs: kind === "text" && Array.isArray(b.runs) ? b.runs.slice(0, 60).map(r => ({ s: num(r && r.s, 0, 600, 0), e: num(r && r.e, 0, 600, 0), ls: numf(r && r.ls, -0.2, 2, 0) })).filter(r => r.e > r.s) : [],
+      runs: kind === "text" && Array.isArray(b.runs) ? b.runs.slice(0, 60).map(r => ({ s: num(r && r.s, 0, 600, 0), e: num(r && r.e, 0, 600, 0), ls: ls2(r && r.ls) })).filter(r => r.e > r.s) : [],
       llh: kind === "text" && Array.isArray(b.llh) ? b.llh.slice(0, 100).map(v => (v === null || v === undefined || v === "" || !Number(v) ? null : numf(v, 0.5, 4, 1.2))) : [],
       // Thickness 100 (thin) to 900 (heavy) for the whole text (0 = bold or normal) and for parts.
       wt: kind === "text" ? (v => (v ? Math.round(Math.min(900, Math.max(100, v))) : 0))(Number(b.wt) || 0) : 0,
