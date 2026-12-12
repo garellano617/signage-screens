@@ -272,3 +272,10 @@ Object.assign(window.I18N_ES.exact, {
   "Copy": "Copiar", "Cut": "Cortar"
 });
 window.I18N_ES.patterns.push(["↕ Space between lines {0}–{1}", "↕ Espacio entre las líneas {0}–{1}"], ["↕ Line spacing (line {0})", "↕ Interlineado (línea {0})"]);
+Object.assign(window.I18N_ES.exact, {
+  "Spacing: lines and letters": "Espaciado: líneas y letras",
+  "↕ Space between lines (whole text)": "↕ Espacio entre líneas (todo el texto)",
+  "↔ Letter spacing (whole text)": "↔ Espacio entre letras (todo el texto)",
+  "Normal line spacing": "Interlineado normal", "Normal letter spacing": "Espacio normal entre letras",
+  "Lines closer together": "Líneas más juntas", "Lines further apart": "Líneas más separadas"
+});

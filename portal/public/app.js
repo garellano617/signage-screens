@@ -1753,6 +1753,8 @@ async function renderLayers(main, id, kind) {
     const one = selectedBlocks().length === 1 && selectedBlocks()[0].kind === "text" ? selectedBlocks()[0] : null;
     ctxMenu = h("div", { class: "ctx-menu", role: "menu" },
       one ? row("✏️", "Edit the text", "Double-click", () => startTyping(L.text.blocks.indexOf(one)), true) : null,
+      one ? h("button", { type: "button", class: "ctx-item", onclick: () => textMenu(x, y, one, 0, one.text.length) },
+        h("span", { class: "ctx-ic", "aria-hidden": "true" }, "↕"), h("span", { class: "ctx-label" }, "Spacing: lines and letters"), h("kbd", {}, "›")) : null,
       one ? h("hr") : null,
       row("⧉", "Copy", "Ctrl+C", () => copySel(), has),
       row("🖌", "Copy the style", "Ctrl+Alt+C", copyStyle, has),
@@ -2981,6 +2983,16 @@ async function renderLayers(main, id, kind) {
     const show = (v, unit) => h("span", { class: "sp-val" }, unit === "×" ? Number(v).toFixed(2) : (v > 0 ? "+" : "") + Math.round(v * 100));
     const lsVal = show(lsNow), lhVal = show(lhNow, "×");
     const slider = (min, max, step, value, oninput) => h("input", { type: "range", min, max, step, value, oninput });
+    // Quick buttons (same as the right-click menu): a step closer / further, or a ready-made amount.
+    const r2s = v => Math.round(v * 100) / 100;
+    const setLs = v => { v = r2s(Math.min(1, Math.max(-0.1, v))); if (r) setRun(b, r.s, r.e, v); else b.ls = v; change(); drawToolbar(); };
+    const setLh = v => {
+      v = r2s(Math.min(3, Math.max(0.5, v)));
+      if (r) { b.llh = b.llh || []; for (let l = lines[0]; l <= lines[1]; l++) b.llh[l] = Math.abs(v - (b.lh || NORMAL_LH)) < 0.005 ? null : v; }
+      else b.lh = Math.abs(v - NORMAL_LH) < 0.005 ? 0 : v;
+      change(); drawToolbar();
+    };
+    const qb = (label, fn, title) => h("button", { type: "button", class: "small", title: title || label, onclick: fn }, label);
     const preview = r ? b.text.slice(r.s, r.e).replace(/\s+/g, " ").trim() : "";
     return h("div", { class: "sp-pop" },
       h("div", { class: "sp-scope small" }, r
@@ -2993,6 +3005,10 @@ async function renderLayers(main, id, kind) {
           if (r) setRun(b, r.s, r.e, v); else b.ls = v;
           lsVal.textContent = (v > 0 ? "+" : "") + Math.round(v * 100); change();
         }), lsVal),
+      h("div", { class: "sp-quick" },
+        qb("− Closer", () => setLs(lsNow - 0.02), "Letters closer together"),
+        qb("+ Further", () => setLs(lsNow + 0.02), "Letters further apart"),
+        qb("Normal", () => setLs(r ? b.ls || 0 : 0), r ? "Same as the rest of the text" : "Normal letter spacing")),
       h("label", { class: "sp-row" }, h("span", {}, "↕ Line spacing" + (r && lines[1] > lines[0] ? " (lines " + (lines[0] + 1) + "–" + (lines[1] + 1) + ")" : r ? " (line " + (lines[0] + 1) + ")" : "")),
         slider(0.6, 3, 0.02, lhNow, e => {
           const v = Number(e.target.value);
@@ -3000,6 +3016,13 @@ async function renderLayers(main, id, kind) {
           else b.lh = Math.abs(v - NORMAL_LH) < 0.005 ? 0 : v;
           lhVal.textContent = v.toFixed(2); change();
         }), lhVal),
+      h("div", { class: "sp-quick" },
+        qb("− Closer", () => setLh(lhNow - 0.1), "Lines closer together"),
+        qb("+ Further", () => setLh(lhNow + 0.1), "Lines further apart"),
+        qb("Tight", () => setLh(0.9), "Lines almost touching"),
+        qb("Normal", () => setLh(r ? b.lh || NORMAL_LH : NORMAL_LH), r ? "Same as the rest of the text" : "Normal line spacing"),
+        qb("Loose", () => setLh(1.6), "More room between lines"),
+        qb("Double", () => setLh(2.2), "Lots of room between lines")),
       h("label", { class: "sp-row" }, h("span", {}, "𝐁 Thickness"),
         slider(100, 900, 10, wtNow, e => {
           const v = Number(e.target.value);
@@ -3023,9 +3046,10 @@ async function renderLayers(main, id, kind) {
   function textMenu(x, y, b, s, e) {
     closeMenu();
     const typing = !!editing;
+    const all = s <= 0 && e >= b.text.length;
     const l0 = lineOf(b.text, s), l1 = lineOf(b.text, Math.max(s, e - 1));
     const wholeLh = () => b.lh || NORMAL_LH;
-    const lhNow = () => (b.llh || [])[l0] || wholeLh();
+    const lhNow = () => (all ? wholeLh() : (b.llh || [])[l0] || wholeLh());
     const val = h("span", { class: "ctx-val" });
     const showVal = () => { val.textContent = lhNow().toFixed(1) + "×"; slider.value = lhNow(); };
     // After a change: redraw (keeping the words highlighted while typing on the design).
@@ -3036,12 +3060,12 @@ async function renderLayers(main, id, kind) {
     };
     const setLh = v => {
       v = Math.round(Math.min(3, Math.max(0.5, v)) * 10) / 10;
-      b.llh = b.llh || [];
-      for (let l = l0; l <= l1; l++) b.llh[l] = Math.abs(v - wholeLh()) < 0.05 ? null : v;
+      if (all) b.lh = Math.abs(v - NORMAL_LH) < 0.05 ? 0 : v;
+      else { b.llh = b.llh || []; for (let l = l0; l <= l1; l++) b.llh[l] = Math.abs(v - wholeLh()) < 0.05 ? null : v; }
       redraw();
     };
-    const lsAt = () => { const r = (b.runs || []).find(q => q.s <= s && q.e > s); return r ? r.ls : b.ls || 0; };
-    const setLs = v => { setRun(b, s, e, Math.round(Math.min(1, Math.max(-0.1, v)) * 100) / 100); redraw(); };
+    const lsAt = () => { if (all) return b.ls || 0; const r = (b.runs || []).find(q => q.s <= s && q.e > s); return r ? r.ls : b.ls || 0; };
+    const setLs = v => { v = Math.round(Math.min(1, Math.max(-0.1, v)) * 100) / 100; if (all) b.ls = v; else setRun(b, s, e, v); redraw(); };
     const btn = (label, fn, title) => h("button", { type: "button", class: "small", title: title || label, onclick: fn }, label);
     const slider = h("input", { type: "range", min: 0.5, max: 3, step: 0.1, value: lhNow(), "aria-label": "Space between these lines",
       oninput: ev => setLh(Number(ev.target.value)) });
@@ -3052,7 +3076,7 @@ async function renderLayers(main, id, kind) {
     ctxMenu = h("div", { class: "ctx-menu ctx-text", role: "menu",
       // Clicking in the menu doesn't take the cursor away from the words (so the highlight and typing stay).
       onpointerdown: ev => { if (!(ev.target.matches && ev.target.matches("input"))) ev.preventDefault(); } },
-      h("div", { class: "ctx-head" }, multi ? "↕ Space between lines " + (l0 + 1) + "–" + (l1 + 1) : "↕ Line spacing (line " + (l0 + 1) + ")"),
+      h("div", { class: "ctx-head" }, all ? "↕ Space between lines (whole text)" : multi ? "↕ Space between lines " + (l0 + 1) + "–" + (l1 + 1) : "↕ Line spacing (line " + (l0 + 1) + ")"),
       h("div", { class: "ctx-row" },
         btn("− Closer", () => setLh(lhNow() - 0.1), "Bring these lines closer together"),
         val,
@@ -3060,18 +3084,18 @@ async function renderLayers(main, id, kind) {
       h("div", { class: "ctx-row" }, slider),
       h("div", { class: "ctx-row ctx-presets" },
         btn("Tight", () => setLh(0.9), "Lines almost touching"),
-        btn("Normal", () => setLh(wholeLh()), "Same as the rest of the text"),
+        btn("Normal", () => setLh(all ? NORMAL_LH : wholeLh()), all ? "Normal line spacing" : "Same as the rest of the text"),
         btn("Loose", () => setLh(1.6), "More room between lines"),
         btn("Double", () => setLh(2.2), "Lots of room between lines")),
       h("hr"),
-      h("div", { class: "ctx-head" }, "↔ Letter spacing (highlighted letters)"),
+      h("div", { class: "ctx-head" }, all ? "↔ Letter spacing (whole text)" : "↔ Letter spacing (highlighted letters)"),
       h("div", { class: "ctx-row" },
         btn("− Closer", () => setLs(lsAt() - 0.02), "Letters closer together"),
         btn("+ Further", () => setLs(lsAt() + 0.02), "Letters further apart"),
-        btn("Normal", () => setLs(b.ls || 0), "Same as the rest of the text")),
+        btn("Normal", () => setLs(all ? 0 : b.ls || 0), all ? "Normal letter spacing" : "Same as the rest of the text")),
       h("hr"),
       row("⧉", "Copy", () => { if (navigator.clipboard) navigator.clipboard.writeText(words).catch(() => {}); }),
-      typing ? null : row("✂", "Cut", () => {
+      typing || all ? null : row("✂", "Cut", () => {
         if (navigator.clipboard) navigator.clipboard.writeText(words).catch(() => {});
         const old = b.text; b.text = old.slice(0, s) + old.slice(e); remapSpacing(b, old, b.text);
         if (textBox && textBox.isConnected) { textBox.value = b.text; textBox.setSelectionRange(s, s); }
