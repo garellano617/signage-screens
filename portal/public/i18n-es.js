@@ -279,3 +279,11 @@ Object.assign(window.I18N_ES.exact, {
   "Normal line spacing": "Interlineado normal", "Normal letter spacing": "Espacio normal entre letras",
   "Lines closer together": "Líneas más juntas", "Lines further apart": "Líneas más separadas"
 });
+Object.assign(window.I18N_ES.exact, {
+  "Settings are in the panel below.": "La configuración está en el panel de abajo.",
+  "Tap something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize. Tap again to pick what's underneath. Hold your finger on an empty spot, then drag, to pick several.": "Toca algo en la pantalla o una barra en la línea de tiempo para editarlo. Arrastra textos e imágenes para moverlos y arrastra los puntos de las esquinas para cambiar el tamaño. Toca otra vez para elegir lo que está debajo. Mantén el dedo en un lugar vacío y arrastra para elegir varios.",
+  "Double-tap a text to type on it": "Toca dos veces un texto para escribir en él",
+  "Keep the design on screen while you scroll down to the settings": "Mantener el diseño a la vista mientras bajas a la configuración",
+  "📌 Design stays in view": "📌 El diseño queda a la vista",
+  "📌 Keep design in view": "📌 Mantener el diseño a la vista"
+});

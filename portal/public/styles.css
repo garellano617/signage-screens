@@ -791,3 +791,37 @@ body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-se
 .ctx-text button.small:hover { background: rgba(255,255,255,.16); }
 .sp-quick { display: flex; flex-wrap: wrap; gap: .3rem; margin: -.15rem 0 .45rem; }
 .sp-quick button.small { padding: .15rem .5rem; font-size: .78rem; }
+
+/* ---------- phones and tablets ---------- */
+.guide-bar .gb-pin { display: none; }
+@media (max-width: 760px) {
+  /* Designer on a phone: the design first, its settings right under it. */
+  .ed { grid-template-areas: "stage" "tool" "side" "tl"; }
+  .guide-bar .gb-pin { display: inline-flex; }
+  /* The design's tool buttons: one row you swipe sideways instead of four rows. */
+  .guide-bar { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: 2px; }
+  .guide-bar::-webkit-scrollbar { display: none; }
+  .guide-bar > *, .guide-bar .gb-group { flex: 0 0 auto; width: auto; flex-wrap: nowrap; margin-left: 0; }
+  .guide-bar .gb-group .icon-btn { flex: 0 0 auto; min-width: 2.4rem; padding-left: .35rem; padding-right: .35rem; }
+  .ed-stage > p.small { display: none; }
+}
+@media (max-width: 760px) and (min-height: 560px) {
+  /* Keep the design stuck at the top while scrolling the settings (📌 button turns it off). */
+  .ed.pin-stage > .ed-stage { position: sticky; top: var(--navh, 0px); z-index: 15; padding: .5rem; box-shadow: 0 6px 14px rgba(0,0,0,.18); }
+  html.ed-hide-nav .ed.pin-stage > .ed-stage { top: 0; }
+  .ed.pin-stage .ed-zoom.zoomed { max-height: 45vh; }
+}
+/* Bigger tap targets for fingers. */
+@media (pointer: coarse) {
+  .lang-switch button { padding: .5rem .8rem; }
+  .tip-q { position: relative; }
+  .tip-q::after { content: ""; position: absolute; inset: -12px; }
+  .back { padding: .45rem 0; }
+  .guide-bar button.small, .ed-toolbar button.small, .ed-toolbar select, .ed-toolbar input[type=number] { min-height: 40px; }
+  input[type=checkbox], input[type=radio] { width: 20px; height: 20px; }
+  .ed-tabs button { padding: .7rem .7rem; }
+}
+@media (pointer: coarse) {
+  .tl-add { min-width: 36px; min-height: 36px; }
+  .tl-name input[type=checkbox] { width: 20px; height: 20px; }
+}

@@ -361,6 +361,9 @@ async function route() {
 // A page with something being edited sets state.leaveGuard = { isDirty(), save() }. Going to another page
 // then asks Save / Don't save / Keep editing, or saves on its own if "Save automatically" is on (kept in this browser).
 const LEAVE_KEY = "designAutoSave";
+// Phone/tablet helpers: a finger instead of a mouse, and a screen too narrow for side-by-side panels.
+const touchScreen = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
+const narrowScreen = () => matchMedia("(max-width: 900px)").matches;
 const autoSaveOn = () => { try { return localStorage.getItem(LEAVE_KEY) === "1"; } catch (_) { return false; } };
 const setAutoSave = on => { try { localStorage.setItem(LEAVE_KEY, on ? "1" : "0"); } catch (_) { /* private window */ } };
 /** Asks what to do with unsaved changes: resolves "save", "discard" or "stay". */
@@ -2874,6 +2877,11 @@ async function renderLayers(main, id, kind) {
 
   // The bar above the design: show / hide helpers, margins & columns, and lining up the selected items.
   const gBar = h("div", { class: "guide-bar" });
+  const PIN_KEY = "sg-ed-pin";
+  let pinStage = true;
+  try { pinStage = localStorage.getItem(PIN_KEY) !== "0"; } catch (_) {}
+  // The phone menu bar stays at the top; the pinned design sits just under it.
+  const setNavH = () => { const n = document.querySelector(".layout > .nav"); const st = n && getComputedStyle(n).position === "sticky"; document.documentElement.style.setProperty("--navh", (st ? n.offsetHeight : 0) + "px"); };
   function drawGBar() {
     const tog = (txt, key, title) => h("button", { type: "button", class: "small" + (G[key] ? " on" : ""), "aria-pressed": G[key] ? "true" : "false", title,
       onclick: () => { G[key] = !G[key]; drawGuides(); drawGBar(); } }, txt);
@@ -2881,6 +2889,11 @@ async function renderLayers(main, id, kind) {
     sizeCanvas();
     const zb = (txt, label, fn) => h("button", { type: "button", class: "small icon-btn", title: label, "aria-label": label, onclick: fn }, txt);
     gBar.replaceChildren(
+      // Phones: keep the design stuck at the top while scrolling through the settings below it.
+      h("button", { type: "button", class: "small gb-pin" + (pinStage ? " on" : ""), "aria-pressed": pinStage ? "true" : "false",
+        title: "Keep the design on screen while you scroll down to the settings",
+        onclick: () => { pinStage = !pinStage; try { localStorage.setItem(PIN_KEY, pinStage ? "1" : "0"); } catch (_) {} const ed = gBar.closest(".ed"); if (ed) ed.classList.toggle("pin-stage", pinStage); setNavH(); drawGBar(); } },
+        pinStage ? "📌 Design stays in view" : "📌 Keep design in view"),
       editBtns,
       h("span", { class: "gb-group gb-zoom" }, zb("−", "Zoom out", () => setZoom(zoom / 1.25)), zoomLbl, zb("+", "Zoom in", () => setZoom(zoom * 1.25))),
       h("button", { type: "button", class: "small" + (HIDE_PARTS.some(([k]) => hide[k]) ? " on" : ""), "aria-haspopup": "menu",
@@ -3291,7 +3304,9 @@ async function renderLayers(main, id, kind) {
       const names = { specials: "Specials", ticker: "Scrolling ticker", effects: "Effects" };
       const obj = sel.type === "ticker" ? L.text.ticker : L[sel.type];
       kids.push(h("strong", { class: "small" }, names[sel.type]), sw(obj.enabled, v => { obj.enabled = v; if (v && sel.type === "ticker") L.text.enabled = true; change(); drawSide(); }),
-        h("span", { class: "small muted" }, "Settings are in the panel on the left."));
+        h("span", { class: "small muted" }, narrowScreen() ? "Settings are in the panel below." : "Settings are in the panel on the left."));
+    } else if (touchScreen()) {
+      kids.push(h("span", { class: "small muted" }, "Tap something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize. Tap again to pick what's underneath. Hold your finger on an empty spot, then drag, to pick several."), h("span", { class: "small muted" }, "Double-tap a text to type on it"));
     } else {
       kids.push(h("span", { class: "small muted" }, "Click something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize (hold Shift to stretch the width and height separately). Click again to pick what's underneath."), h("span", { class: "small muted" }, "Double-click a text to type on it"));
     }
@@ -4410,12 +4425,13 @@ async function renderLayers(main, id, kind) {
   main.replaceChildren(
     h("a", { href: isSlide ? (state.slideBack || base() + "/widgets") : base() + path, class: "back" }, "← " + (isSlide ? "Back" : s.name)),
     pageHead("Design", (isCh ? "Channel " : isSlide ? "Slide " : isWall ? "Video wall " + wallSize(s) + " · " : "") + s.name + " · " + clientName(), autoBox, saveBtn),
-    h("div", { class: "ed" },
+    h("div", { class: "ed" + (pinStage ? " pin-stage" : "") },
       toolbar, side,
       h("div", { class: "card ed-stage" }, holBar, gBar, zoomBox,
         h("p", { class: "small muted", style: "margin:.5rem 0 0" }, "Bottom to top: Background → Specials → Text, pictures, shapes & widgets → Effects.")),
       timeline));
   drawToolbar(); drawSide(); drawTimeline(); drawVideo(true); renderOverlay(); drawGuides(); drawEditBtns(); applyHide();
+  setNavH(); window.addEventListener("resize", setNavH);
   window.onbeforeunload = () => (dirty ? true : undefined);
   state.leaveGuard = { isDirty: () => dirty, save: leaving => saveDesign(leaving) };
   const myHash = location.hash;
@@ -4440,7 +4456,7 @@ async function renderLayers(main, id, kind) {
   const stop = () => {
     if (location.hash === myHash) return; // still here (e.g. "Keep editing" on unsaved changes)
     // Leaving the design: the page goes back to normal (the choice is remembered for next time).
-    document.documentElement.classList.remove("ed-hide-nav", "ed-roomy"); window.removeEventListener("wheel", onWheel);
+    document.documentElement.classList.remove("ed-hide-nav", "ed-roomy"); window.removeEventListener("wheel", onWheel); window.removeEventListener("resize", setNavH);
     finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); document.removeEventListener("selectionchange", onSelChange); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("hashchange", stop); };
   window.addEventListener("hashchange", stop);
 }
