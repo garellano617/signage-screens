@@ -287,3 +287,23 @@ Object.assign(window.I18N_ES.exact, {
   "📌 Design stays in view": "📌 El diseño queda a la vista",
   "📌 Keep design in view": "📌 Mantener el diseño a la vista"
 });
+Object.assign(window.I18N_ES.exact, {
+  "Simple mode": "Modo simple", "Expert mode": "Modo experto", "Mode": "Modo",
+  "Only the basics: pick a template, change words and pictures": "Solo lo básico: elige una plantilla y cambia textos e imágenes",
+  "Every tool and page": "Todas las herramientas y páginas",
+  "A− Smaller": "A− Más chico", "A+ Bigger": "A+ Más grande", "− Smaller": "− Más chico", "+ Bigger": "+ Más grande",
+  "🗑 Delete": "🗑 Borrar", "🗑 Delete all": "🗑 Borrar todo",
+  "Drag any of them to move them together.": "Arrastra cualquiera para moverlos juntos.",
+  "Pick a template in the Templates tab, or keep this design.": "Elige una plantilla en la pestaña Plantillas, o deja este diseño.",
+  "Tap words or a picture on the screen to change them.": "Toca un texto o una imagen en la pantalla para cambiarlo.",
+  "Click words or a picture on the screen to change them.": "Haz clic en un texto o una imagen en la pantalla para cambiarlo.",
+  "Press Save at the top when you're done.": "Cuando termines, presiona Guardar arriba.",
+  "✏️ + Add words": "✏️ + Agregar texto", "Your words here": "Tu texto aquí", "✏️ Words": "✏️ Texto",
+  "Drag it on the screen to move it.": "Arrástralo en la pantalla para moverlo.",
+  "🖼 Picture": "🖼 Imagen", "🎬 Video": "🎬 Video", "Item": "Elemento",
+  "To swap it, tap another picture in the Media tab. Drag it on the screen to move it.": "Para cambiarla, toca otra imagen en la pestaña Medios. Arrástrala en la pantalla para moverla.",
+  "Picture swapped.": "Imagen cambiada.",
+  "👇 Tap a picture to put it in place of the selected one.": "👇 Toca una imagen para ponerla en lugar de la seleccionada.",
+  "👇 Tap a picture or video to put it on the screen.": "👇 Toca una imagen o video para ponerlo en la pantalla.",
+  "No templates for this client yet. Tap 🌐 Global above for ready-made ones.": "Este cliente aún no tiene plantillas. Toca 🌐 Global arriba para ver las ya hechas."
+});

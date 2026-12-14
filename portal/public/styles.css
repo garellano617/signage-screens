@@ -825,3 +825,21 @@ body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-se
   .tl-add { min-width: 36px; min-height: 36px; }
   .tl-name input[type=checkbox] { width: 20px; height: 20px; }
 }
+
+/* ---------- Simple mode / Expert mode ---------- */
+.mode-switch { display: flex; margin: .25rem .75rem .5rem; border: 1px solid rgba(136,146,166,.5); border-radius: 999px; overflow: hidden; flex: 0 0 auto; }
+.mode-switch button { flex: 1 1 auto; justify-content: center; background: transparent; border: 0; border-radius: 0; color: #c3cad8; padding: .45rem .3rem; font-size: .78rem; font-weight: 600; min-width: 0; }
+.mode-switch button.on { background: var(--accent); color: #fff; }
+@media (max-width: 760px) { .nav .mode-switch { order: -2; margin: 0 .25rem; } .mode-switch button { padding: .45rem .55rem; } }
+.ed.simple { grid-template-areas: "tool tool" "side stage"; }
+.ed.simple > .ed-timeline, .ed.simple .ed-stage > p.small { display: none; }
+.ed.simple .guide-bar > :not(.gb-pin):not(.gb-edit) { display: none; }
+.ed.simple .ed-toolbar { gap: .55rem .7rem; padding: .7rem .9rem; }
+.ed.simple .ed-toolbar button.small { font-size: .95rem; padding: .45rem .8rem; }
+.ed.simple .ed-tabs button { font-size: 1rem; padding: .7rem 1.1rem; }
+.simple-steps { margin: 0; padding-left: 1.3rem; font-size: .95rem; line-height: 1.6; flex: 1 1 260px; }
+.simple-words { display: flex; flex-direction: column; gap: .25rem; flex: 1 1 260px; margin: 0; }
+.simple-words textarea { font-size: 1rem; min-height: 3.2rem; }
+.simple-hint { margin: .2rem 0 .6rem; font-weight: 600; }
+@media (max-width: 900px) { .ed.simple { grid-template-areas: "tool" "stage" "side"; } }
+@media (max-width: 760px) { .ed.simple { grid-template-areas: "stage" "tool" "side"; } }

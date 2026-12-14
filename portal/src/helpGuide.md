@@ -72,6 +72,13 @@ One big picture or video across several TVs hung next to each other (up to 6 × 
 - **Wall effects:** an animation that moves across all the wall's screens: Santa & reindeer, plane with banner (your text or logo), fireworks, shooting stars, balloons, Christmas lights around the edge, rain on the window, rain with a car wiper, snow, confetti, hearts, leaves.
 - While in a wall, a screen's own design and channel are not used.
 
+## Simple mode and Expert mode
+
+At the top of the menu (first in the top bar on a phone) there is a **Simple mode | Expert mode** switch. The device remembers the choice; switching asks to save unsaved design changes first.
+
+- **Expert mode** (the normal one): every page and every designer tool.
+- **Simple mode** (for beginners): the menu shows only Dashboard, Design, Screens, Media library and Billing (plus Logins / Download App / Profile). The designer has only two tabs, **Templates** and **Media**, each with the client's own (📁) and **🌐 Global** choices. Steps at the top: 1) pick a template, 2) tap words or a picture on the screen to change them, 3) press Save. Tapping words shows a **Words** box, **A− Smaller / A+ Bigger**, **Color** and **Delete**. Tapping a picture opens Media: tap another picture there to swap it (same spot and size); **Smaller / Bigger** and **Delete** are in the toolbar. **✏️ + Add words** adds a new text. No timeline, rulers, guides or effects settings are shown, but nothing is lost: a design made in Expert mode keeps all its settings, and switching back shows every tool again. Channels, video walls, widgets, reports and monitoring are only in Expert mode.
+
 ## The designer (menu → Design)
 
 A screen's design has four layers, bottom to top:

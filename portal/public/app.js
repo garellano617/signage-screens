@@ -281,6 +281,7 @@ function shell(section, inClient) {
       sub);
   };
   let links;
+  const simple = simpleMode();
   if (inClient) {
     const c = isStaff() ? currentClient() : null;
     links = [
@@ -288,28 +289,29 @@ function shell(section, inClient) {
       h("div", { class: "client-head" }, h("div", { class: "client-label" }, isStaff() ? "Client" : "Account"), h("div", { class: "client-title" }, clientName()),
         c && !c.active ? h("span", { class: "pill warn" }, "Paused") : null),
       link(base() + "/", "dashboard", "Dashboard"),
-      contentGroup(),
-      link(base() + "/wizard", "wizard", "Wizard"),
-      link(base() + "/channels", "channels", "Channels"),
-      link(base() + "/walls", "walls", "Video walls"),
+      simple ? null : contentGroup(),
+      simple ? null : link(base() + "/wizard", "wizard", "Wizard"),
+      simple ? null : link(base() + "/channels", "channels", "Channels"),
+      simple ? null : link(base() + "/walls", "walls", "Video walls"),
       link(base() + "/design", "design", "Design"),
       link(base() + "/screens", "screens", "Screens"),
-      link(base() + "/monitoring", "monitoring", "Screen Monitoring"),
-      link(base() + "/reports", "reports", "Reports"),
+      simple ? link(base() + "/media", "media", "Media library") : null,
+      simple ? null : link(base() + "/monitoring", "monitoring", "Screen Monitoring"),
+      simple ? null : link(base() + "/reports", "reports", "Reports"),
       link(base() + "/billing", "billing", "Billing"),
       isStaff() ? (isAdmin() ? link(base() + "/logins", "logins", "Logins") : null) : link("#/download", "download", "Download App"),
       isStaff() ? null : link("#/profile", "profile", "Profile & Admins")
     ];
   } else if (isStaff()) {
     links = [link("#/", "dashboard", "Dashboard"), link("#/clients", "clients", "White Label & Clients"),
-      link("#/monitoring", "monitoring", "Screen Monitoring"), link("#/reports", "reports", "Reports"), link("#/billing", "billing", "Billing"), link("#/download", "download", "Download App"),
+      simple ? null : link("#/monitoring", "monitoring", "Screen Monitoring"), simple ? null : link("#/reports", "reports", "Reports"), link("#/billing", "billing", "Billing"), link("#/download", "download", "Download App"),
       link("#/profile", "profile", "Profile & Admins")];
   } else {
     // A client's login on Download App / Profile: same menu as inside their account.
     return shell(section, true);
   }
   const nav = h("nav", { class: "nav" + (inClient && isStaff() ? " in-client" : "") },
-    brandMark(), links,
+    brandMark(), modeSwitch(), links,
     h("div", { class: "spacer" }), Tips.toggle(), I18N.switcher(), h("div", { class: "who" }, state.user.email));
   const main = h("main", {});
   app().replaceChildren(h("div", { class: "layout" }, nav, main));
@@ -364,6 +366,23 @@ const LEAVE_KEY = "designAutoSave";
 // Phone/tablet helpers: a finger instead of a mouse, and a screen too narrow for side-by-side panels.
 const touchScreen = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
 const narrowScreen = () => matchMedia("(max-width: 900px)").matches;
+// Simple mode (for beginners): fewer pages, and a designer with only templates, media and easy changes.
+// Expert mode: everything. Remembered on this device.
+const MODE_KEY = "sg-mode";
+const simpleMode = () => { try { return localStorage.getItem(MODE_KEY) === "simple"; } catch (_) { return false; } };
+function modeSwitch() {
+  const simple = simpleMode();
+  const pick = async v => {
+    if ((v === "simple") === simple) return;
+    if (!(await settleLeave())) return;
+    state.leaveGuard = null; window.onbeforeunload = null;
+    try { localStorage.setItem(MODE_KEY, v); } catch (_) {}
+    location.reload();
+  };
+  return h("div", { class: "mode-switch", role: "group", "aria-label": "Mode" },
+    h("button", { type: "button", class: simple ? "on" : "", "aria-pressed": String(simple), title: "Only the basics: pick a template, change words and pictures", onclick: () => pick("simple") }, "Simple mode"),
+    h("button", { type: "button", class: simple ? "" : "on", "aria-pressed": String(!simple), title: "Every tool and page", onclick: () => pick("expert") }, "Expert mode"));
+}
 const autoSaveOn = () => { try { return localStorage.getItem(LEAVE_KEY) === "1"; } catch (_) { return false; } };
 const setAutoSave = on => { try { localStorage.setItem(LEAVE_KEY, on ? "1" : "0"); } catch (_) { /* private window */ } };
 /** Asks what to do with unsaved changes: resolves "save", "discard" or "stay". */
@@ -1396,7 +1415,9 @@ async function renderLayers(main, id, kind) {
   const T = () => L.text.cycle || clampN(loop || 30, 10, 600);
   const blank = !L.specials.enabled && !L.text.enabled && !L.effects.enabled;
   let efIdx = 0;
-  let dirty = false, overlay = null, rt = 0, sel = null, tab = blank ? "templates" : "text", playhead = 0, playing = false, raf = 0, lastTs = 0, shownItem = null;
+  // Simple mode (beginners): only Templates and Media, easy changes in the toolbar, no timeline or guides.
+  const SIMPLE = simpleMode();
+  let dirty = false, overlay = null, rt = 0, sel = null, tab = blank || SIMPLE ? "templates" : "text", playhead = 0, playing = false, raf = 0, lastTs = 0, shownItem = null;
   let blockNodes = [];
   const isSel = (type, i) => !!sel && sel.type === type && (i === undefined || sel.i === i);
   // Several texts / pictures selected at once (block objects). Empty unless 2 or more.
@@ -2495,8 +2516,8 @@ async function renderLayers(main, id, kind) {
   }
   const gLabel = (txt, ax, p) => h("span", { class: "ed-glabel " + ax, style: (ax === "v" ? "left:" : "top:") + p + "%" }, txt);
   function drawGuides(active) {
-    canvas.classList.toggle("rulers-on", !!G.rulers);
-    gLayer.hidden = !G.show;
+    canvas.classList.toggle("rulers-on", !!G.rulers && !SIMPLE);
+    gLayer.hidden = !G.show || SIMPLE;
     const kids = [];
     if (hasLayout()) {
       const [mt, mr, mb, ml] = G.m;
@@ -2515,7 +2536,7 @@ async function renderLayers(main, id, kind) {
   }
   /** Ruler marks in TV pixels, with a number every 50 / 100 / 200… pixels depending on how big the preview is. */
   function drawRulers() {
-    if (!G.rulers) return;
+    if (!G.rulers || SIMPLE) return;
     const pv = preview.getBoundingClientRect();
     [[rulerTop, "x", pv.width], [rulerLeft, "y", pv.height]].forEach(([el, ax, len]) => {
       if (!len) return;
@@ -2711,17 +2732,17 @@ async function renderLayers(main, id, kind) {
   // ---------- more room (hide parts of the page) and zoom — only on this design page ----------
   const HIDE_KEY = "edHide", HIDE_PARTS = [["nav", "Left menu"], ["side", "Tools panel"], ["tool", "Item toolbar"], ["tl", "Timeline"]];
   let hide = {};
-  try { hide = JSON.parse(localStorage.getItem(HIDE_KEY) || "{}") || {}; } catch (_) { hide = {}; }
+  try { if (!SIMPLE) hide = JSON.parse(localStorage.getItem(HIDE_KEY) || "{}") || {}; } catch (_) { hide = {}; }
   const allHidden = () => HIDE_PARTS.every(([k]) => hide[k]);
   function applyHide() {
     const root = document.documentElement, ed = preview.closest(".ed");
     root.classList.toggle("ed-hide-nav", !!hide.nav);
     root.classList.toggle("ed-roomy", HIDE_PARTS.some(([k]) => hide[k]));
     if (ed) ["side", "tool", "tl"].forEach(k => ed.classList.toggle("hide-" + k, !!hide[k]));
-    try { localStorage.setItem(HIDE_KEY, JSON.stringify(hide)); } catch (_) { /* not remembered */ }
+    if (!SIMPLE) try { localStorage.setItem(HIDE_KEY, JSON.stringify(hide)); } catch (_) { /* not remembered */ }
     drawGBar();
   }
-  const toggleAll = () => { const on = !allHidden(); HIDE_PARTS.forEach(([k]) => { hide[k] = on; }); applyHide(); };
+  const toggleAll = () => { if (SIMPLE) return; const on = !allHidden(); HIDE_PARTS.forEach(([k]) => { hide[k] = on; }); applyHide(); };
   function spaceMenu(btn) {
     closeMenu();
     const row = (k, label) => h("label", { class: "ctx-item ctx-check" },
@@ -3147,7 +3168,55 @@ async function renderLayers(main, id, kind) {
   const toolbar = h("div", { class: "card ed-toolbar" });
   const tbBtn = (label, on, onclick, title) => h("button", { type: "button", class: "small" + (on ? " on" : ""), title: title || label, onclick }, label);
   const sw = (checked, onchange) => h("label", { class: "switch", title: "On / off" }, h("input", { type: "checkbox", checked, onchange: e => onchange(e.target.checked) }), h("span", {}));
+  // ---------- simple mode toolbar: only the everyday changes, in big plain buttons ----------
+  function resizeBy(b, k) {
+    if (b.kind === "text") b.fs = Math.round(clampN((b.fs || SIZE_EM[b.size] || 2.8) * k, 1, 30) * 10) / 10;
+    else {
+      const w0 = b.w || 30, w1 = clampN(w0 * k, 3, 100);
+      b.x = clampN((b.x || 0) - (w1 - w0) / 2, -50, 100); b.w = Math.round(w1 * 10) / 10;
+      if (b.h) { const h0 = b.h, h1 = clampN(h0 * k, 3, 100); b.y = clampN((b.y || 0) - (h1 - h0) / 2, -50, 100); b.h = Math.round(h1 * 10) / 10; }
+    }
+    change(); setTimeout(placeFrame, 120);
+  }
+  function simpleTools() {
+    const sizeBtns = b => [
+      h("button", { type: "button", class: "small", onclick: () => resizeBy(b, 1 / 1.15) }, b.kind === "text" ? "A− Smaller" : "− Smaller"),
+      h("button", { type: "button", class: "small", onclick: () => resizeBy(b, 1.15) }, b.kind === "text" ? "A+ Bigger" : "+ Bigger")];
+    const delBtn = h("button", { type: "button", class: "small danger", onclick: () => removeSelected() }, "🗑 Delete");
+    if (multi.size >= 2) {
+      return [h("strong", { class: "small" }, selectedBlocks().length + " selected"),
+        h("button", { type: "button", class: "small", onclick: () => select(null) }, "Unselect"),
+        h("button", { type: "button", class: "small danger", onclick: async () => {
+          if (await confirmDlg("Delete " + selectedBlocks().length + " items?", "You can still leave without saving to get them back.", "Delete")) removeSelected();
+        } }, "🗑 Delete all"),
+        h("span", { class: "small muted" }, "Drag any of them to move them together.")];
+    }
+    if (!isSel("block")) {
+      const body = TEXT_PRESETS.find(p => p[0] === "Body text") || TEXT_PRESETS[0];
+      return [h("ol", { class: "simple-steps" },
+          h("li", {}, "Pick a template in the Templates tab, or keep this design."),
+          h("li", {}, touchScreen() ? "Tap words or a picture on the screen to change them." : "Click words or a picture on the screen to change them."),
+          h("li", {}, "Press Save at the top when you're done.")),
+        h("button", { type: "button", class: "small", onclick: () => addBlock(Object.assign({ text: "Your words here" }, body[2], { fs: 3.6 })) }, "✏️ + Add words")];
+    }
+    const b = L.text.blocks[sel.i];
+    if (b.kind === "text") {
+      return [h("label", { class: "simple-words" }, h("strong", { class: "small" }, "✏️ Words"),
+          h("textarea", { rows: 2, maxlength: 600, oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); } }, b.text)),
+        ...sizeBtns(b),
+        colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Color"),
+        delBtn,
+        h("span", { class: "small muted" }, "Drag it on the screen to move it.")];
+    }
+    if (b.kind === "image") {
+      return [h("strong", { class: "small" }, "🖼 Picture"), ...sizeBtns(b), delBtn,
+        h("span", { class: "small muted" }, "To swap it, tap another picture in the Media tab. Drag it on the screen to move it.")];
+    }
+    const name = b.kind === "video" ? "🎬 Video" : b.kind === "widget" ? "🧩 " + widgetLabel(b) : b.kind === "shape" ? "◆ " + shapeLabel(b) : "Item";
+    return [h("strong", { class: "small" }, name), ...sizeBtns(b), delBtn, h("span", { class: "small muted" }, "Drag it on the screen to move it.")];
+  }
   function drawToolbar() {
+    if (SIMPLE) { toolbar.replaceChildren(...simpleTools()); return; }
     const kids = [];
     if (multi.size >= 2) {
       const list = selectedBlocks(), locked = !!list[0].grp && list.every(x => x.grp === list[0].grp);
@@ -3314,7 +3383,9 @@ async function renderLayers(main, id, kind) {
   }
 
   // ---------- side panel ----------
-  const TABS = [["templates", "Templates"], ["ai", "✨ AI"], ["media", "Media"], ["shapes", "Shapes"], ["widgets", "Widgets"], ["text", "Text"], ["specials", "Specials"], ["effects", "Effects"], ["video", "Scheduled Backgrounds"]];
+  const TABS = SIMPLE ? [["templates", "Templates"], ["media", "Media"]]
+    : [["templates", "Templates"], ["ai", "✨ AI"], ["media", "Media"], ["shapes", "Shapes"], ["widgets", "Widgets"], ["text", "Text"], ["specials", "Specials"], ["effects", "Effects"], ["video", "Scheduled Backgrounds"]];
+  let simpleTab = "templates";
   let chainNext = true;
   // Effect for pictures when none is selected: applied to every picture in the design and to the ones added next.
   const firstPic = L.text.blocks.find(x => x.kind === "image" && x.fx && x.fx !== "none");
@@ -3361,17 +3432,17 @@ async function renderLayers(main, id, kind) {
     const isG = tplScope === "global";
     const pick = v => { tplScope = v; drawSide(); };
     const out = [undoBar(),
-      h("button", { type: "button", class: "primary", style: "width:100%;margin-bottom:.6rem", onclick: saveAsTemplate }, "💾 Save this design as a template"),
+      SIMPLE ? null : h("button", { type: "button", class: "primary", style: "width:100%;margin-bottom:.6rem", onclick: saveAsTemplate }, "💾 Save this design as a template"),
       h("div", { class: "scope-tabs ed-scope", role: "tablist", "aria-label": "Which templates" },
         h("button", { type: "button", role: "tab", class: isG ? "" : "on", "aria-selected": String(!isG), onclick: () => pick("mine") },
           h("strong", {}, "📁 " + clientName()), h("span", { class: "small" }, "This client · " + mineT.length)),
         h("button", { type: "button", role: "tab", class: isG ? "on" : "", "aria-selected": String(isG), onclick: () => pick("global") },
           h("strong", {}, "🌐 Global"), h("span", { class: "small" }, "All clients · " + globalT.length))),
       h("p", { class: "small muted" }, isG
-        ? "Templates every client can use. " + (globalAdmin() ? "As an admin you can add them (💾 Save → Global) and remove them (×)." : "Pick one to start from, then change the words, colors and positions.")
+        ? "Templates every client can use. " + (globalAdmin() && !SIMPLE ? "As an admin you can add them (💾 Save → Global) and remove them (×)." : "Pick one to start from, then change the words, colors and positions.")
         : "Templates saved for this client only. Pick one to start from, then change the words, colors and positions.")];
     const shownT = isG ? globalT : mineT;
-    if (!shownT.length) out.push(h("div", { class: "sub-item small" }, isG ? "No global templates." : "No templates for this client yet. Make a design, then tap 💾 Save this design as a template."));
+    if (!shownT.length) out.push(h("div", { class: "sub-item small" }, isG ? "No global templates." : SIMPLE ? "No templates for this client yet. Tap 🌐 Global above for ready-made ones." : "No templates for this client yet. Make a design, then tap 💾 Save this design as a template."));
     const byCat = {};
     shownT.forEach(tp => (byCat[tp.category] = byCat[tp.category] || []).push(tp));
     for (const [cat, list] of Object.entries(byCat)) {
@@ -3391,7 +3462,7 @@ async function renderLayers(main, id, kind) {
           applyDesign(tp.layers, "Template “" + tp.name + "”");
           toast(tp.global ? "Template applied. Your changes stay on this design only: the global template doesn't change." : "Template applied. Change the words, then save.");
         } }, box, h("strong", { class: "small" }, tp.name), fx ? h("span", { class: "small muted" }, " · " + fx) : null);
-        if (!tp.canDelete) return btn;
+        if (!tp.canDelete || SIMPLE) return btn;
         // Saved templates can be deleted; admins remove ready-made ones from the global templates (and can bring them back).
         return h("div", { class: "ed-template-wrap" }, btn, h("button", { type: "button", class: "ed-template-del", title: tp.builtIn ? "Remove from global templates" : "Delete this template", "aria-label": tp.builtIn ? "Remove from global templates" : "Delete this template", onclick: async () => {
           const msg = tp.builtIn ? "It disappears for every client. Screens that used it keep their design. You can bring it back at the bottom of Global templates."
@@ -3406,7 +3477,7 @@ async function renderLayers(main, id, kind) {
         } }, "×"));
       })));
     }
-    if (isG && globalAdmin() && removedTpl.length) out.push(h("div", { class: "sub-item tpl-removed" },
+    if (isG && globalAdmin() && !SIMPLE && removedTpl.length) out.push(h("div", { class: "sub-item tpl-removed" },
       h("strong", { class: "small" }, "Removed ready-made templates"),
       h("p", { class: "small muted", style: "margin:.2rem 0 .4rem" }, "Clients don't see these. Bring one back to show it again."),
       removedTpl.map(t => h("div", { class: "layer-head" }, h("span", { class: "small" }, t.name + " · " + t.category),
@@ -3466,6 +3537,11 @@ async function renderLayers(main, id, kind) {
   /** Put a library picture or video on the design (the same as clicking it in the Media tab). */
   function placeMedia(m) {
     const b = isSel("block") && L.text.blocks[sel.i].kind === "image" ? L.text.blocks[sel.i] : null;
+    // Simple mode: with a picture selected, a library picture takes its place (same spot and size).
+    if (SIMPLE && b && m.kind !== "video" && m.category !== "background") {
+      b.mediaId = m.id; b.image = { src: m.src, name: m.name }; change(); drawSide(); toast("Picture swapped.");
+      return;
+    }
     if (m.kind === "video") return addVideo(m);
     if (b && chainNext) return addAfter(b, m);
     if (m.category === "background") return addBackground(m);
@@ -3537,6 +3613,8 @@ async function renderLayers(main, id, kind) {
   }
   function drawSide() {
     thumbs.forEach(o => o.destroy()); thumbs = [];
+    // Simple mode has only two tabs: anything else (e.g. after selecting a text) keeps the last one.
+    if (SIMPLE) { if (TABS.some(([k]) => k === tab)) simpleTab = tab; else tab = simpleTab; }
     tabsBar.replaceChildren(...TABS.map(([k, l]) => h("button", { type: "button", class: tab === k ? "on" : "", onclick: () => { tab = k; drawSide(); } }, l)));
     const kids = [];
     if (tab === "media") {
@@ -3559,14 +3637,15 @@ async function renderLayers(main, id, kind) {
         h("button", { type: "button", class: "primary small", disabled: uploading, onclick: () => upInput.click() }, isG ? "⬆ Upload to global media" : "⬆ Upload from computer"),
         h("div", { class: "small muted" }, uploading ? "" : "or drag pictures and videos here"),
         uploading ? h("div", { class: "ed-upload-prog" }, upLabel, h("div", { class: "progress" }, upProg)) : null, upInput));
-      if (b) kids.push(h("div", { class: "sub-item" }, h("div", { class: "layer-head" }, h("strong", { class: "small" }, "Selected picture"),
+      if (SIMPLE) kids.push(h("p", { class: "small simple-hint" }, b ? "👇 Tap a picture to put it in place of the selected one." : "👇 Tap a picture or video to put it on the screen."));
+      else if (b) kids.push(h("div", { class: "sub-item" }, h("div", { class: "layer-head" }, h("strong", { class: "small" }, "Selected picture"),
         h("button", { type: "button", class: "small", onclick: () => { sel = null; select(null); drawSide(); } }, "Unselect")), looksFields(b), timingFields(b)));
       else kids.push(h("div", { class: "sub-item" }, looksFields(picFx, "Picture effect (all pictures)", () =>
         L.text.blocks.forEach(x => { if (x.kind === "image") { x.fx = picFx.fx; x.fxColor = picFx.fxColor; } })),
         h("p", { class: "small muted", style: "margin:.25rem 0 0" }, "Applies to every picture on this design and the ones you add. Tap one picture first to give it its own effect.")));
-      if (b) kids.push(h("label", { class: "check-row" }, h("input", { type: "checkbox", checked: chainNext, onchange: e => { chainNext = e.target.checked; drawSide(); } }),
+      if (b && !SIMPLE) kids.push(h("label", { class: "check-row" }, h("input", { type: "checkbox", checked: chainNext, onchange: e => { chainNext = e.target.checked; drawSide(); } }),
         "Add the next picture after this one (same spot, same row: a slideshow)"));
-      kids.push(h("p", { class: "small muted" }, b && chainNext ? "Click a picture to show it after the selected one." : "Click a picture to place it on the screen (logos, food photos, price boards)."));
+      if (!SIMPLE) kids.push(h("p", { class: "small muted" }, b && chainNext ? "Click a picture to show it after the selected one." : "Click a picture to place it on the screen (logos, food photos, price boards)."));
       // Library categories: pictures, backgrounds (fill the screen, behind everything), PNG files, shapes.
       const pics = allPics.filter(m => !!m.global === isG);
       if (pics.length) kids.push(categoryChips(pics, edCat, k => { edCat = k; drawSide(); }, ["all", "video", "picture", "background", "png", "shape"]));
@@ -4425,7 +4504,7 @@ async function renderLayers(main, id, kind) {
   main.replaceChildren(
     h("a", { href: isSlide ? (state.slideBack || base() + "/widgets") : base() + path, class: "back" }, "← " + (isSlide ? "Back" : s.name)),
     pageHead("Design", (isCh ? "Channel " : isSlide ? "Slide " : isWall ? "Video wall " + wallSize(s) + " · " : "") + s.name + " · " + clientName(), autoBox, saveBtn),
-    h("div", { class: "ed" + (pinStage ? " pin-stage" : "") },
+    h("div", { class: "ed" + (pinStage ? " pin-stage" : "") + (SIMPLE ? " simple" : "") },
       toolbar, side,
       h("div", { class: "card ed-stage" }, holBar, gBar, zoomBox,
         h("p", { class: "small muted", style: "margin:.5rem 0 0" }, "Bottom to top: Background → Specials → Text, pictures, shapes & widgets → Effects.")),

@@ -270,3 +270,23 @@ Object.assign(window.I18N_PT.exact, {
   "📌 Design stays in view": "📌 O design fica à vista",
   "📌 Keep design in view": "📌 Manter o design à vista"
 });
+Object.assign(window.I18N_PT.exact, {
+  "Simple mode": "Modo simples", "Expert mode": "Modo avançado", "Mode": "Modo",
+  "Only the basics: pick a template, change words and pictures": "Só o básico: escolha um modelo e mude textos e imagens",
+  "Every tool and page": "Todas as ferramentas e páginas",
+  "A− Smaller": "A− Menor", "A+ Bigger": "A+ Maior", "− Smaller": "− Menor", "+ Bigger": "+ Maior",
+  "🗑 Delete": "🗑 Excluir", "🗑 Delete all": "🗑 Excluir tudo",
+  "Drag any of them to move them together.": "Arraste qualquer um para movê-los juntos.",
+  "Pick a template in the Templates tab, or keep this design.": "Escolha um modelo na aba Modelos, ou mantenha este design.",
+  "Tap words or a picture on the screen to change them.": "Toque em um texto ou imagem na tela para mudar.",
+  "Click words or a picture on the screen to change them.": "Clique em um texto ou imagem na tela para mudar.",
+  "Press Save at the top when you're done.": "Quando terminar, aperte Salvar lá em cima.",
+  "✏️ + Add words": "✏️ + Adicionar texto", "Your words here": "Seu texto aqui", "✏️ Words": "✏️ Texto",
+  "Drag it on the screen to move it.": "Arraste na tela para mover.",
+  "🖼 Picture": "🖼 Imagem", "🎬 Video": "🎬 Vídeo", "Item": "Item",
+  "To swap it, tap another picture in the Media tab. Drag it on the screen to move it.": "Para trocar, toque em outra imagem na aba Mídia. Arraste na tela para mover.",
+  "Picture swapped.": "Imagem trocada.",
+  "👇 Tap a picture to put it in place of the selected one.": "👇 Toque em uma imagem para colocá-la no lugar da selecionada.",
+  "👇 Tap a picture or video to put it on the screen.": "👇 Toque em uma imagem ou vídeo para colocá-lo na tela.",
+  "No templates for this client yet. Tap 🌐 Global above for ready-made ones.": "Este cliente ainda não tem modelos. Toque em 🌐 Global acima para ver os prontos."
+});
