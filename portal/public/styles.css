@@ -770,7 +770,13 @@ dialog.fonts-dlg { width: min(620px, calc(100vw - 24px)); }
 .ed-frame.corners { outline-style: dotted; }
 
 /* Timeline: a group or locked scene folded into one row (▸ opens it) */
-.tl-fold { border: 0; background: none; padding: 0 .15rem; font-size: .85rem; line-height: 1; cursor: pointer; color: inherit; min-height: 0; }
+.tl-fold { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; border: 0; border-radius: 5px; background: var(--accent-soft); color: var(--accent); padding: 0; font-size: 1rem; line-height: 1; cursor: pointer; min-height: 0; }
+.tl-fold:hover { background: var(--accent); color: #fff; }
+/* Items of an opened row: a line down the left and a ↳ show they belong together. */
+.tl-child .tl-name { position: relative; align-self: stretch; padding-left: 1.15rem; }
+.tl-child .tl-name::before { content: "↳"; flex: none; color: var(--accent); font-weight: 700; }
+.tl-child .tl-name::after { content: ""; position: absolute; left: 10px; top: 0; bottom: 0; width: 2px; background: var(--accent); opacity: .45; }
+.tl-child.tl-last .tl-name::after { bottom: 50%; }
 .tl-foldrow .tl-name { font-weight: 600; }
 .tl-clip.tl-folded { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.18) 0 6px, transparent 6px 12px); }
 /* Drag a box on the design to select several */
@@ -861,3 +867,5 @@ body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-se
 .stl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .6rem; margin-top: .5rem; min-height: 2.4rem; }
 .stl-len { display: inline-flex; align-items: center; gap: .35rem; }
 .stl-len button { min-width: 2.4rem; justify-content: center; }
+@media (pointer: coarse) { .tl-fold { width: 32px; height: 28px; } }
+@media (max-width: 900px) and (pointer: coarse) { .tl-body { --hw: 122px; } .tl-add { margin-left: auto; min-width: 30px; } .tl-empty { right: .25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }

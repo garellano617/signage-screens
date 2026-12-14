@@ -4467,48 +4467,62 @@ async function renderLayers(main, id, kind) {
     const blockLabel = b => b.kind === "image" ? "🖼 " + ((b.image && b.image.name) || "Picture") : b.kind === "shape" ? "◆ " + shapeLabel(b) : b.kind === "widget" ? "🧩 " + widgetLabel(b) : b.kind === "video" ? "🎬 " + ((b.image && b.image.name) || "Video") : (b.text.split("\n")[0] || "Text");
     // Widgets have their own section (and their own rows) below the text and pictures.
     const isW = b => b.kind === "widget";
+    const itemBar = i => {
+      const b = L.text.blocks[i], from = b.from || 0, to = b.to || len, label = blockLabel(b);
+      const bar = tlClip((b.kind === "text" ? "tl-text" : b.kind === "widget" ? "tl-image tl-widget" : "tl-image") + (L.text.enabled ? "" : " off") + (isSelB(i) ? " sel" : "") + (b.grp ? " tl-grp" : "") + (sceneLockedB(b) ? " tl-scenelocked" : ""),
+        from, to, (b.locked ? "📌 " : "") + (b.pin ? "📍 " : "") + (b.grp ? "🔒 " : "") + label, len, { onpointerdown: e => barDrag(e, b, i, "move") });
+      bar.dataset.i = i;
+      if (b.grp) bar.style.setProperty("--gh", String((b.grp * 67) % 360));
+      // Light ends: the entrance and exit transitions.
+      const pct = d => Math.min(50, d / Math.max(0.1, to - from) * 100) + "%";
+      if (b.enter && b.enter !== "none") bar.append(h("span", { class: "tl-tr in", style: "width:" + pct(b.td || 1), title: "Entrance" }));
+      if (b.exit && b.exit !== "none") bar.append(h("span", { class: "tl-tr out", style: "width:" + pct(b.td || 1), title: "Exit" }));
+      bar.append(h("span", { class: "tl-h l", onpointerdown: e => barDrag(e, b, i, "l") }), h("span", { class: "tl-h r", onpointerdown: e => barDrag(e, b, i, "r") }));
+      return bar;
+    };
+    /** An opened row's items, right under it: one row each, with a ↳ on the left to show they belong together. */
+    const childRows = (section, list) => {
+      const sorted = list.slice().sort((a, c) => (c.track || 0) - (a.track || 0) || (a.from || 0) - (c.from || 0));
+      sorted.forEach((b, n) => {
+        const i = L.text.blocks.indexOf(b), r = row(blockLabel(b), null, false, null, [itemBar(i)]);
+        r.classList.add("tl-child"); if (n === sorted.length - 1) r.classList.add("tl-last");
+        r.dataset.track = b.track || 0; r.dataset.section = section;
+        r.querySelector(".tl-name").addEventListener("click", () => select({ type: "block", i }));
+        rows.push(r);
+      });
+    };
     const trackRows = (section, inSection) => {
     const tracks = [...new Set(L.text.blocks.filter(inSection).map(b => b.track || 0))].sort((a, c) => c - a);
     for (const tr of tracks) {
       const idx = L.text.blocks.map((b, i) => i).filter(i => (L.text.blocks[i].track || 0) === tr && inSection(L.text.blocks[i]));
+      // Several items sharing this row: an arrow on the left shows it, and opens them into a row each.
+      const key = "t" + section + tr, shared = idx.length > 1, open = shared && openRows.has(key);
       const clips = [];
-      idx.forEach(i => {
-        const b = L.text.blocks[i], from = b.from || 0, to = b.to || len, label = blockLabel(b);
-        const bar = tlClip((b.kind === "text" ? "tl-text" : b.kind === "widget" ? "tl-image tl-widget" : "tl-image") + (L.text.enabled ? "" : " off") + (isSelB(i) ? " sel" : "") + (b.grp ? " tl-grp" : "") + (sceneLockedB(b) ? " tl-scenelocked" : ""),
-          from, to, (b.locked ? "📌 " : "") + (b.pin ? "📍 " : "") + (b.grp ? "🔒 " : "") + label, len, { onpointerdown: e => barDrag(e, b, i, "move") });
-        bar.dataset.i = i;
-        if (b.grp) bar.style.setProperty("--gh", String((b.grp * 67) % 360));
-        // Light ends: the entrance and exit transitions.
-        const pct = d => Math.min(50, d / Math.max(0.1, to - from) * 100) + "%";
-        if (b.enter && b.enter !== "none") bar.append(h("span", { class: "tl-tr in", style: "width:" + pct(b.td || 1), title: "Entrance" }));
-        if (b.exit && b.exit !== "none") bar.append(h("span", { class: "tl-tr out", style: "width:" + pct(b.td || 1), title: "Exit" }));
-        bar.append(h("span", { class: "tl-h l", onpointerdown: e => barDrag(e, b, i, "l") }), h("span", { class: "tl-h r", onpointerdown: e => barDrag(e, b, i, "r") }));
-        clips.push(bar);
-      });
+      if (!open) idx.forEach(i => clips.push(itemBar(i)));
       // Where two bars on the row overlap: a transition marker.
       const spans = idx.map(i => [L.text.blocks[i].from || 0, L.text.blocks[i].to || len, i]).sort((a, c) => a[0] - c[0]);
-      for (let k = 1; k < spans.length; k++) {
+      if (!open) for (let k = 1; k < spans.length; k++) {
         const o0 = spans[k][0], o1 = Math.min(spans[k - 1][1], spans[k][1]);
         const ia = spans[k - 1][2], ib = spans[k][2];
         if (o1 > o0) clips.push(tlClip("tl-overlap", o0, o1, transName(L.text.blocks[ia], L.text.blocks[ib]), len, {
           title: "Transition (" + Math.round((o1 - o0) * 10) / 10 + " s): tap to change it",
           onpointerdown: e => { e.stopPropagation(); e.preventDefault(); transitionDialog(L.text.blocks[ia], L.text.blocks[ib]); } }));
       }
-      const name = idx.length === 1 ? blockLabel(L.text.blocks[idx[0]]) : idx.length + " " + (idx.every(i => L.text.blocks[i].kind === "image") ? "pictures" : idx.every(i => isW(L.text.blocks[i])) ? "widgets" : "items");
+      const name = idx.length === 1 ? blockLabel(L.text.blocks[idx[0]]) : idx.length + " " + (idx.every(i => L.text.blocks[i].kind === "image") ? "pictures" : idx.every(i => isW(L.text.blocks[i])) ? "widgets" : idx.every(i => L.text.blocks[i].kind === "text") ? "texts" : "items");
       const r = row(name, null, false, null, clips);
       r.dataset.track = tr; r.dataset.section = section;
       r.querySelector(".tl-name").addEventListener("click", () => {
         const cur = isSel("block") ? idx.indexOf(sel.i) : -1;
         select({ type: "block", i: idx[(cur + 1) % idx.length] });
       });
+      if (shared) { r.classList.add("tl-foldrow", "tl-shared"); r.querySelector(".tl-name").prepend(foldBtn(key, open)); }
       rows.push(r);
+      if (open) childRows(section, idx.map(i => L.text.blocks[i]));
     }
     };
     // Groups and locked scenes fold into one row each (▸ opens them), so a design with many items keeps a short timeline.
     const sceneFolded = b => hasScenes() && b.sc && sceneLockedB(b) && !openRows.has("s" + b.sc);
-    const grpFolded = b => b.grp && !openRows.has("g" + b.grp) && !sceneFolded(b);
-    const folded = b => sceneFolded(b) || grpFolded(b);
-    const foldBtn = (key, open) => h("button", { type: "button", class: "tl-fold", title: open ? "Show as one row" : "Show each item on its own row",
+    const foldBtn = (key, open) => h("button", { type: "button", class: "tl-fold", "aria-expanded": String(open), title: open ? "Show as one row" : "Show each item on its own row",
       onclick: e => { e.stopPropagation(); if (open) openRows.delete(key); else openRows.add(key); drawTimeline(); } }, open ? "▾" : "▸");
     const count = list => list.length + " " + (list.every(x => x.kind === "text") ? (list.length === 1 ? "text" : "texts") : list.length === 1 ? "item" : "items");
     scenes().forEach((x, k) => {
@@ -4520,6 +4534,7 @@ async function renderLayers(main, id, kind) {
       const r = row("🎬 " + x.name + " · " + count(list), null, false, null, bar ? [bar] : []);
       r.classList.add("tl-foldrow"); r.querySelector(".tl-name").prepend(foldBtn("s" + x.id, open));
       rows.push(r);
+      if (open) childRows("main", list.filter(b => !b.grp));
     });
     [...new Set(L.text.blocks.filter(b => b.grp && !isW(b) && !sceneFolded(b)).map(b => b.grp))].forEach(g => {
       const list = L.text.blocks.filter(b => b.grp === g), open = openRows.has("g" + g);
@@ -4536,8 +4551,10 @@ async function renderLayers(main, id, kind) {
       r.classList.add("tl-foldrow"); r.querySelector(".tl-name").prepend(foldBtn("g" + g, open));
       r.querySelector(".tl-name").addEventListener("click", () => { select({ type: "block", i: L.text.blocks.indexOf(list[0]) }); });
       rows.push(r);
+      if (open) childRows("main", list.filter(b => !isW(b)));
     });
-    trackRows("main", b => !isW(b) && !folded(b));
+    // Items of groups and locked scenes are under their own row above (or folded into it).
+    trackRows("main", b => !isW(b) && !b.grp && !sceneLockedB(b));
     if (!L.text.blocks.some(b => !isW(b))) rows.push(row("", null, false, null, [h("span", { class: "tl-empty" }, "Empty. Add text, pictures or shapes in their tabs.")]));
     else {
       const r = row("+ New row", null, false, null, [h("span", { class: "tl-empty" }, "Drag a bar here to give it a row of its own.")]);
