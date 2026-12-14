@@ -3383,7 +3383,7 @@ async function renderLayers(main, id, kind) {
   }
 
   // ---------- side panel ----------
-  const TABS = SIMPLE ? [["templates", "Templates"], ["media", "Media"]]
+  const TABS = SIMPLE ? [["templates", "Templates"], ["media", "Media"], ["ticker", "Ticker"], ["effects", "Effects"]]
     : [["templates", "Templates"], ["ai", "✨ AI"], ["media", "Media"], ["shapes", "Shapes"], ["widgets", "Widgets"], ["text", "Text"], ["specials", "Specials"], ["effects", "Effects"], ["video", "Scheduled Backgrounds"]];
   let simpleTab = "templates";
   let chainNext = true;
@@ -3457,6 +3457,7 @@ async function renderLayers(main, id, kind) {
         requestAnimationFrame(() => { if (ov.isConnected) thumbs.push(SignageOverlay.render(ov, still, { time: () => 2 })); });
         const fx = tp.layers.effects.enabled ? (EFFECT_LABELS.find(e => e[0] === tp.layers.effects.type) || [, ""])[1] : "";
         const btn = h("button", { type: "button", class: "ed-template", title: tp.description, onclick: async () => {
+          if (SIMPLE) return simpleTemplatePick(tp);
           const has = L.specials.enabled || L.text.enabled || L.effects.enabled;
           if (has && !await confirmDlg("Use the “" + tp.name + "” template?", "It replaces this design. You can undo it until you save.", "Use template")) return;
           applyDesign(tp.layers, "Template “" + tp.name + "”");
@@ -3714,8 +3715,9 @@ async function renderLayers(main, id, kind) {
           h("span", { class: "ed-shape-ic", html: SignageOverlay.shapeSvg({ shape: k, fill: "#94a3b8", fillOpacity: 100, stroke: "#94a3b8", sw: S[4] ? 0.25 : 0 }) }),
           h("span", { class: "small" }, S[0]));
       })));
-    } else if (tab === "text") {
-      const b = isSel("block") && L.text.blocks[sel.i].kind === "text" ? L.text.blocks[sel.i] : null;
+    } else if (tab === "text" || tab === "ticker") {
+      // Simple mode's Ticker tab: only the scrolling ticker part of the Text tab.
+      const b = tab === "text" && isSel("block") && L.text.blocks[sel.i].kind === "text" ? L.text.blocks[sel.i] : null;
       if (b) {
         kids.push(h("div", { class: "sub-item" },
           field("Selected text", textBox = h("textarea", { rows: 4, maxlength: 600, "data-i": String(sel.i),
@@ -3734,7 +3736,7 @@ async function renderLayers(main, id, kind) {
             } }, b.text)),
           looksFields(b), timingFields(b)));
       }
-      kids.push(h("div", { class: "ed-presets" }, h("div", { class: "small muted", style: "margin-bottom:.4rem" }, "Add text"),
+      if (tab === "text") kids.push(h("div", { class: "ed-presets" }, h("div", { class: "small muted", style: "margin-bottom:.4rem" }, "Add text"),
         TEXT_PRESETS.map(([label, text, st]) => h("button", { type: "button", onclick: () => addBlock(Object.assign({ text }, st)) },
           h("span", { style: "font-weight:" + (st.bold ? 700 : 400) + ";font-size:" + Math.min(1.3, 0.75 + st.fs / 12) + "rem" }, label)))));
       lists();
@@ -3750,13 +3752,13 @@ async function renderLayers(main, id, kind) {
           field("Speed", h("select", { onchange: e => { tk.speed = e.target.value; change(); } }, opts([["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]], tk.speed))),
           field("Size", h("select", { onchange: e => { tk.size = e.target.value; change(); } }, opts(SIZE_LABELS, tk.size)))),
         h("div", { class: "colors" }, colorIn(tk.color, v => { tk.color = v; change(); }, "Text"), colorIn(tk.bg, v => { tk.bg = v; change(); }, "Bar")),
-        spanFields(tk))));
-      if (tx.tickers.length < 8) kids.push(h("button", { type: "button", class: "small", onclick: () => {
+        SIMPLE ? null : spanFields(tk))));
+      if (tx.tickers.length < 8 && !SIMPLE) kids.push(h("button", { type: "button", class: "small", onclick: () => {
         const last = tx.tickers[tx.tickers.length - 1];
         tx.tickers.push(Object.assign({}, last, { text: "", from: 0, to: 0 }));
         tx.ticker.enabled = true; L.text.enabled = true; sel = { type: "ticker", i: tx.tickers.length - 1 }; change(); drawSide(); drawToolbar();
       } }, "+ Add another ticker"));
-      kids.push(h("p", { class: "small muted" }, "Tickers can take turns or show together: set each one's time here or drag its bar on the timeline. Two at the same edge at the same time sit one above the other."));
+      if (!SIMPLE) kids.push(h("p", { class: "small muted" }, "Tickers can take turns or show together: set each one's time here or drag its bar on the timeline. Two at the same edge at the same time sit one above the other."));
     } else if (tab === "templates") {
       kids.push(...templatesPanel().filter(Boolean));
     } else if (tab === "ai") {
@@ -3771,7 +3773,7 @@ async function renderLayers(main, id, kind) {
       const ef = Object.assign(fxAll.items[efIdx], { enabled: fxAll.enabled });
       const pickFx = k => { efIdx = k; sel = { type: "effects", i: k }; drawSide(); drawTimeline(); };
       // Several effects: each one has its own time on the timeline (or runs the whole time).
-      if (fxAll.enabled) kids.push(h("div", { class: "ed-fxlist" },
+      if (fxAll.enabled && !SIMPLE) kids.push(h("div", { class: "ed-fxlist" },
         fxAll.items.map((x, k) => h("button", { type: "button", class: k === efIdx ? "on" : "", onclick: () => pickFx(k) },
           h("span", {}, (k + 1) + ". "), h("span", {}, effectName(x.type)), x.from || x.to ? h("span", {}, " · " + fmtT(x.from || 0) + "–" + fmtT(x.to || T())) : null)),
         fxAll.items.length < 6 ? h("button", { type: "button", class: "small", onclick: () => {
@@ -3779,14 +3781,14 @@ async function renderLayers(main, id, kind) {
           fxAll.items.push(Object.assign({}, fxAll.items[efIdx], { type: next, from: 0, to: 0, banner: "", mediaId: null, image: null }));
           change(); pickFx(fxAll.items.length - 1);
         } }, "+ Add another effect") : null));
-      if (fxAll.enabled && fxAll.items.length > 1) kids.push(h("div", { class: "layer-head" }, h("strong", { class: "small" }, "Effect " + (efIdx + 1)),
+      if (fxAll.enabled && fxAll.items.length > 1 && !SIMPLE) kids.push(h("div", { class: "layer-head" }, h("strong", { class: "small" }, "Effect " + (efIdx + 1)),
         h("button", { type: "button", class: "small danger", onclick: () => { fxAll.items.splice(efIdx, 1); efIdx = 0; if (isSel("effects")) sel = null; change(); drawSide(); drawToolbar(); } }, "Remove")));
       const setOn = v => { fxAll.enabled = v; ef.enabled = v; };
       kids.push(h("div", { class: "ed-fx" },
         h("button", { type: "button", class: ef.enabled ? "" : "on", title: "Turn all effects off", onclick: () => { setOn(false); change(); drawSide(); drawToolbar(); } }, "None"),
         EFFECT_LABELS.concat(SCENE_LABELS).map(([v, l]) => h("button", { type: "button", class: ef.enabled && ef.type === v ? "on" : "",
           onclick: () => { setOn(true); ef.type = v; change(); drawSide(); drawToolbar(); } }, l))),
-        ef.enabled ? spanFields(ef) : null,
+        ef.enabled && !SIMPLE ? spanFields(ef) : null,
         ef.enabled && ef.type === "santa" ? h("div", { class: "row" },
           field("Santa flies by", h("select", { onchange: e => { ef.every = Number(e.target.value); change(); } }, opts(EVERY_OPTIONS, ef.every))),
           h("label", { class: "check-row", style: "align-self:flex-end" }, h("input", { type: "checkbox", checked: ef.snow, onchange: e => { ef.snow = e.target.checked; change(); } }), "Falling snow too")) : null,
@@ -3901,6 +3903,7 @@ async function renderLayers(main, id, kind) {
     const len = T();
     tlBody.style.setProperty("--p", String(playhead / len));
     timeLabel.textContent = fmtT(playhead) + " / " + fmtT(len);
+    if (SIMPLE) moveSimplePlayhead();
     drawVideo();
   }
   function setPlaying(on) {
@@ -4262,7 +4265,153 @@ async function renderLayers(main, id, kind) {
   }
   // Groups and scenes opened into their own rows on the timeline (they start folded into one row each).
   const openRows = new Set();
+  // ---------- simple mode timeline: one row of slides (each a template), with times and thumbnails ----------
+  // Built on scenes: every template added becomes the next scene. With no scenes the whole design is one slide.
+  let slideSel = null, addingSlide = false, sPps = 10;
+  const sThumbs = new Map(); // scene id (0 = whole design) → { key, el, view }
+  const sHead = h("div", { class: "stl-head" }), sScroll = h("div", { class: "stl-scroll" }), sBar = h("div", { class: "stl-bar" });
+  const sTrack = h("div", { class: "stl-track" }), sRuler = h("div", { class: "stl-ruler" }), sPlay = h("div", { class: "stl-playhead" });
+  sScroll.append(sRuler, sTrack, sPlay);
+  const slideList = () => hasScenes() ? scenes().map((x, k) => ({ id: x.id, k, x, S: sceneStart(k), len: x.len }))
+    : [{ id: 0, k: 0, x: null, S: 0, len: T() }];
+  function slideThumb(sl) {
+    const blocks = L.text.blocks.filter(b => !sl.x || b.sc === sl.id);
+    const key = JSON.stringify([blocks, L.background, L.specials, L.video && L.video.region, ratio()]);
+    let t = sThumbs.get(sl.id);
+    if (t && t.key === key) return t.el;
+    if (t && t.view) t.view.destroy();
+    const still = JSON.parse(JSON.stringify(L));
+    still.text.blocks = JSON.parse(JSON.stringify(blocks)).map(b => Object.assign(b, { from: 0, to: 0, enter: "none", exit: "none" }));
+    still.text.scenes = []; still.effects.enabled = false;
+    if (still.text.ticker) still.text.ticker.enabled = false;
+    const ov = h("div", { class: "pv-overlay" });
+    const el = h("div", { class: "preview stl-thumb" + (portrait ? " portrait" : "") }, h("div", { class: "pv-bg" }), ov);
+    t = { key, el, view: null };
+    sThumbs.set(sl.id, t);
+    requestAnimationFrame(() => { if (ov.isConnected && !t.view) t.view = SignageOverlay.render(ov, still, { time: () => 1 }); });
+    return el;
+  }
+  /** The Specials panel (shared by every scene) as plain items of one slide: a box, its heading and the list with prices. */
+  function specialsToBlocks(sp) {
+    if (!sp || !sp.enabled || !(sp.items || []).length) return [];
+    const R = ratio(), P = { right: [70, 0, 30, 1], left: [0, 0, 30, 1], "bottom-right": [69.5, 50, 28, .45], "bottom-left": [2.5, 50, 28, .45],
+      "top-right": [69.5, 5, 28, .45], center: [27, 20, 46, .6] }[sp.position] || [70, 0, 30, 1];
+    const [x, y, w, hf] = P, base = { position: "center", size: "m", font: "sans", align: "", italic: false, mediaId: null, image: null, from: 0, to: 0, enter: "none", exit: "none", td: 1, fx: "none", bgOpacity: 0, bg: "#000000" };
+    let text = "", cruns = [];
+    sp.items.forEach((it, k) => {
+      if (k) text += "\n";
+      text += it.title || "";
+      if (it.price) { text += "  "; cruns.push({ s: text.length, e: text.length + it.price.length, c: sp.accent || "#f59e0b" }); text += it.price; }
+    });
+    return [
+      Object.assign({}, base, { kind: "shape", shape: "square", text: "", x, y, w, h: r2(hf * 100 / R), fill: sp.bg || "#111827", fillOpacity: 100, stroke: "#ffffff", sw: 0, rot: 0 }),
+      sp.heading ? Object.assign({}, base, { kind: "text", text: sp.heading, x: x + 2, y: y + 4, w: w - 4, fs: 2.6, bold: true, color: sp.accent || "#f59e0b" }) : null,
+      Object.assign({}, base, { kind: "text", text, cruns, x: x + 2, y: y + (sp.heading ? 14 : 5), w: w - 4, fs: 1.8, bold: false, lh: 1.5, color: sp.color || "#ffffff" })
+    ].filter(Boolean);
+  }
+  /** A template as one slide: its Specials panel becomes items of the slide (so it doesn't show on the other slides). */
+  function asSlide(layers) {
+    const c = JSON.parse(JSON.stringify(layers));
+    const extra = specialsToBlocks(c.specials);
+    if (extra.length) { c.text.blocks = extra.concat(c.text.blocks || []).map((b, k) => Object.assign(b, { track: k })); c.specials.enabled = false; }
+    return c;
+  }
+  function addTemplateSlide(layers, label) {
+    const before = JSON.parse(JSON.stringify(L)), list = scenes();
+    if (!list.length) {
+      if (!L.text.blocks.length && !(L.specials && L.specials.enabled)) { applyDesign(layers, label); return; }
+      // The design so far becomes slide 1 (its Specials panel too, so it stays on that slide only).
+      const sp = specialsToBlocks(L.specials);
+      if (sp.length) { const t0 = nextTrack(); sp.forEach((b, k) => { b.track = t0 + k; }); L.text.blocks.unshift(...sp); L.specials.enabled = false; }
+      const len = Math.max(5, Math.round(T()));
+      list.push({ id: 1, name: "Scene 1", len, tr: "fade", td: 1, locked: false });
+      L.text.blocks.forEach(b => { b.sc = 1; b.sIn = !b.from; b.sOut = !b.to || b.to >= len; });
+    }
+    layers = asSlide(layers);
+    if (L.text.blocks.length + ((layers.text && layers.text.blocks) || []).length + 1 > MAX_ITEMS) { toast("A design can have up to " + MAX_ITEMS + " texts, pictures, shapes and widgets."); return; }
+    const id = list.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+    list.push({ id, name: "Scene " + (list.length + 1), len: 10, tr: "fade", td: 1, locked: false });
+    L.text.enabled = true;
+    seekScene(list.length - 1);
+    applyIntoScene(layers, label);
+    if (undo) undo.layers = before;
+    slideSel = list.length - 1;
+    drawTimeline();
+    requestAnimationFrame(() => { sScroll.scrollLeft = sScroll.scrollWidth; });
+  }
+  /** Simple mode: a template picked from the Templates tab is added as the next slide, or replaces the one showing. */
+  async function simpleTemplatePick(tp) {
+    const label = "Template “" + tp.name + "”";
+    if (addingSlide || (!L.text.blocks.length && !hasScenes() && !(L.specials && L.specials.enabled))) { addingSlide = false; return addTemplateSlide(tp.layers, label); }
+    const choice = await new Promise(resolve => {
+      let answer = null;
+      const d = h("dialog", { class: "dlg" },
+        h("h3", {}, "“" + tp.name + "”"),
+        h("div", { class: "stack", style: "gap:.5rem" },
+          h("button", { type: "button", class: "primary", onclick: () => { answer = "add"; d.close(); } }, "➕ Add it as the next slide"),
+          h("button", { type: "button", onclick: () => { answer = "replace"; d.close(); } }, "↺ Replace the slide being shown"),
+          h("button", { type: "button", onclick: () => d.close() }, "Cancel")));
+      d.addEventListener("close", () => { d.remove(); resolve(answer); });
+      document.body.append(d); d.showModal();
+    });
+    if (choice === "add") addTemplateSlide(tp.layers, label);
+    else if (choice === "replace") { applyDesign(hasScenes() ? asSlide(tp.layers) : tp.layers, label); toast("Template applied. Change the words, then save."); }
+  }
+  function drawSimpleTimeline() {
+    if (timeline.firstChild !== sHead) timeline.replaceChildren(sHead, sScroll, sBar);
+    const list = slideList(), total = T();
+    const minLen = Math.max(1, Math.min(...list.map(s1 => s1.len)));
+    sPps = clampN(130 / minLen, 4, 40);
+    sHead.replaceChildren(playBtn, timeLabel,
+      h("button", { type: "button", class: "small primary", onclick: () => {
+        addingSlide = true; tab = "templates"; drawSide();
+        toast("Pick a template: it's added at the end of the timeline.");
+        const sd = side.getBoundingClientRect(); if (sd.top < 0 || sd.top > innerHeight - 80) side.scrollIntoView({ behavior: "smooth", block: "start" });
+      } }, "➕ Add template"),
+      h("span", { class: "small muted" }, list.length > 1 ? list.length + " slides, " + fmtT(total) + " in all. They play one after another, then start over." : "Add templates to show them one after another."));
+    const step = total <= 20 ? 2 : total <= 60 ? 5 : total <= 180 ? 15 : total <= 600 ? 60 : 300;
+    const ticks = [];
+    for (let t = 0; t < total; t += step) ticks.push(h("span", { class: "stl-tick", style: "left:" + (t * sPps) + "px" }, fmtT(t)));
+    sRuler.replaceChildren(...ticks);
+    const W = Math.ceil(total * sPps);
+    sRuler.style.width = sTrack.style.width = W + "px";
+    const cur = hasScenes() ? sceneIdx(playhead) : 0;
+    if (slideSel != null && slideSel >= list.length) slideSel = null;
+    sTrack.replaceChildren(...list.map((sl, k) => h("button", { type: "button", class: "stl-slide" + (k === cur ? " cur" : "") + (k === slideSel ? " sel" : ""), "data-k": k,
+      style: "left:" + (sl.S * sPps) + "px;width:" + Math.max(40, sl.len * sPps - 4) + "px",
+      onclick: () => { slideSel = k; if (hasScenes()) seekScene(k); else { playhead = 0.05; setPlaying(false); updatePlayhead(); refresh(); } drawTimeline(); } },
+      slideThumb(sl),
+      h("span", { class: "stl-lbl" }, h("strong", {}, String(k + 1)), " " + (sl.x && sl.x.locked ? "🔒 " : "") + sl.len + " s"))));
+    // Thumbnails of slides that are gone.
+    const ids = new Set(list.map(s1 => s1.id));
+    sThumbs.forEach((t, id) => { if (!ids.has(id)) { if (t.view) t.view.destroy(); sThumbs.delete(id); } });
+    drawSlideBar(list);
+    moveSimplePlayhead();
+  }
+  function drawSlideBar(list) {
+    if (slideSel == null) { sBar.replaceChildren(h("span", { class: "small muted" }, "Tap a slide to change how long it shows, move it or delete it.")); return; }
+    const k = slideSel, sl = list[k], n = list.length;
+    const setL = v => { v = clampN(Math.round(v), 2, 600); if (sl.x) setSceneLen(k, v); else setLen(v); drawTimeline(); };
+    sBar.replaceChildren(
+      h("strong", { class: "small" }, "Slide " + (k + 1)),
+      h("span", { class: "small muted" }, fmtT(sl.S) + "–" + fmtT(sl.S + sl.len)),
+      h("span", { class: "stl-len" }, h("span", { class: "small" }, "Shows for"),
+        h("button", { type: "button", class: "small", "aria-label": "Shorter", onclick: () => setL(sl.len - (sl.len > 20 ? 5 : 1)) }, "−"),
+        h("strong", {}, sl.len + " s"),
+        h("button", { type: "button", class: "small", "aria-label": "Longer", onclick: () => setL(sl.len + (sl.len >= 20 ? 5 : 1)) }, "+")),
+      sl.x && sl.x.locked ? h("button", { type: "button", class: "small", onclick: () => { sl.x.locked = false; change(); renderOverlay(); } }, "🔓 Unlock") : null,
+      n > 1 ? h("button", { type: "button", class: "small", disabled: k === 0, onclick: () => { const nx = scenes().slice(); [nx[k - 1], nx[k]] = [nx[k], nx[k - 1]]; reorderScenes(nx); slideSel = k - 1; seekScene(k - 1); } }, "← Earlier") : null,
+      n > 1 ? h("button", { type: "button", class: "small", disabled: k === n - 1, onclick: () => { const nx = scenes().slice(); [nx[k + 1], nx[k]] = [nx[k], nx[k + 1]]; reorderScenes(nx); slideSel = k + 1; seekScene(k + 1); } }, "Later →") : null,
+      sl.x ? h("button", { type: "button", class: "small", onclick: () => { duplicateScene(k); slideSel = k + 1; drawTimeline(); } }, "⧉ Copy") : null,
+      sl.x ? h("button", { type: "button", class: "small danger", onclick: async () => { await deleteScene(k); slideSel = null; drawTimeline(); } }, "🗑 Delete slide") : null);
+  }
+  function moveSimplePlayhead() {
+    sPlay.style.left = (playhead * sPps) + "px";
+    const cur = hasScenes() ? sceneIdx(playhead) : 0;
+    sTrack.querySelectorAll(".stl-slide").forEach(el => el.classList.toggle("cur", Number(el.dataset.k) === cur));
+  }
   function drawTimeline() {
+    if (SIMPLE) return drawSimpleTimeline();
     const len = T();
     // With scenes the length is the scenes added up, so these aren't needed.
     fitBtn.style.display = lenPick.style.display = hasScenes() ? "none" : "";

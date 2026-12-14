@@ -290,3 +290,14 @@ Object.assign(window.I18N_PT.exact, {
   "👇 Tap a picture or video to put it on the screen.": "👇 Toque em uma imagem ou vídeo para colocá-lo na tela.",
   "No templates for this client yet. Tap 🌐 Global above for ready-made ones.": "Este cliente ainda não tem modelos. Toque em 🌐 Global acima para ver os prontos."
 });
+Object.assign(window.I18N_PT.exact, {
+  "➕ Add template": "➕ Adicionar modelo",
+  "Pick a template: it's added at the end of the timeline.": "Escolha um modelo: ele entra no fim da linha do tempo.",
+  "Add templates to show them one after another.": "Adicione modelos para mostrá-los um depois do outro.",
+  "➕ Add it as the next slide": "➕ Adicionar como o próximo slide",
+  "↺ Replace the slide being shown": "↺ Substituir o slide que está aparecendo",
+  "Tap a slide to change how long it shows, move it or delete it.": "Toque em um slide para mudar quanto tempo ele aparece, movê-lo ou excluí-lo.",
+  "Shows for": "Aparece por", "Shorter": "Mais curto", "Longer": "Mais longo", "🔓 Unlock": "🔓 Desbloquear",
+  "← Earlier": "← Antes", "Later →": "Depois →", "⧉ Copy": "⧉ Copiar", "🗑 Delete slide": "🗑 Excluir slide"
+});
+window.I18N_PT.patterns.push(["Slide {0}", "Slide {0}"], ["{0} slides, {1} in all. They play one after another, then start over.", "{0} slides, {1} no total. Eles passam um depois do outro e começam de novo."]);
