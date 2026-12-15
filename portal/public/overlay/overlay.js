@@ -568,7 +568,6 @@
           if (b.italic) t.style.fontStyle = "italic";
           t.style.fontFamily = fontStack(b.font);
           t.style.color = b.color;
-          if (!b.bgOpacity && (!b.fx || b.fx === "none" || b.fx === "shine" || b.fx === "grow")) { var k0 = shadowScale(b); t.style.textShadow = "0 " + em(.08, k0) + " " + em(.3, k0) + " rgba(0,0,0,.7)"; }
           // Width is in % of the screen; this element's em is its own font size, so divide by it.
           if (b.w) { t.style.width = (b.w / (b.fs || SIZE[b.size] || SIZE.m)) + "em"; t.style.maxWidth = "none"; }
         }
