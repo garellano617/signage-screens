@@ -1230,7 +1230,7 @@ const ENTER_LABELS = [["none", "None (just appears)"], ["fade", "Fade in"], ["sm
   ["left", "Slide in from the left"], ["right", "Slide in from the right"], ["top", "Drop down from the top"], ["bottom", "Rise up from the bottom"], ["spin", "Spin in"], ["pop", "Pop in (bounce)"], ["flip", "Flip in"]];
 const EXIT_LABELS = [["none", "None (just disappears)"], ["fade", "Fade out"], ["small", "Big → small (shrink away)"], ["big", "Small → big (grow away)"],
   ["left", "Slide out to the left"], ["right", "Slide out to the right"], ["top", "Fly up and out"], ["bottom", "Drop down and out"], ["spin", "Spin out"], ["pop", "Pop out"], ["flip", "Flip out"]];
-const TEXT_FX_LABELS = [["none", "None"], ["glow", "✨ Glow"], ["neon", "💡 Neon glow"], ["shadow", "🌑 Shadow"], ["shine", "🌟 Shine"], ["grow", "🔎 Grow (pulse)"]];
+const TEXT_FX_LABELS = [["none", "None"], ["glow", "✨ Glow"], ["neon", "💡 Neon glow"], ["shadow", "🌑 Shadow"], ["shine", "🌟 Shine"], ["grow", "🔎 Grow (pulse)"], ["spin", "🌀 Spin (keeps turning)"]];
 // A good starting color for each look.
 const TEXT_FX_COLORS = { glow: "#facc15", neon: "#ec4899", shadow: "#000000", shine: "#fde047", grow: "#facc15" };
 const TD_OPTIONS = [[0.3, "0.3 s (fast)"], [0.5, "0.5 s"], [0.8, "0.8 s"], [1, "1 s"], [1.5, "1.5 s"], [2, "2 s"], [3, "3 s (slow)"]];
@@ -1783,8 +1783,8 @@ async function renderLayers(main, id, kind) {
       one ? h("hr") : null,
       tb ? row("↻", "Turn right 90°", "", () => turnSel(90), true) : null,
       tb ? row("↺", "Turn left 90°", "", () => turnSel(-90), true) : null,
-      tb ? row("⇋", "Flip sideways", "", () => flipSel("h"), true) : null,
-      tb ? row("⇅", "Flip upside down", "", () => flipSel("v"), true) : null,
+      tb && flippable(tb) ? row("⇋", "Flip sideways", "", () => flipSel("h"), true) : null,
+      tb && flippable(tb) ? row("⇅", "Flip upside down", "", () => flipSel("v"), true) : null,
       tb ? h("hr") : null,
       row("⧉", "Copy", "Ctrl+C", () => copySel(), has),
       row("🖌", "Copy the style", "Ctrl+Alt+C", copyStyle, has),
@@ -2035,13 +2035,19 @@ async function renderLayers(main, id, kind) {
   let freeStretch = false, cornerMode = false;
   const frame = h("div", { class: "ed-frame", hidden: true });
   const PLAIN_QUAD = [0, 0, 1, 0, 1, 1, 0, 1];
-  // Shapes and pictures can be turned (b.rot) and mirrored (b.fh sideways, b.fv upside down).
-  const turnable = b => !!b && (b.kind === "shape" || b.kind === "image");
+  // Shapes, pictures and text can be turned (b.rot); shapes and pictures can be mirrored (b.fh sideways, b.fv upside down).
+  const turnable = b => !!b && (b.kind === "shape" || b.kind === "image" || b.kind === "text");
+  const flippable = b => !!b && (b.kind === "shape" || b.kind === "image");
   /** Shows a turn or mirror right away on the design (the full redraw follows with change()). */
-  const showTurn = (b, node) => { if (node) SignageOverlay.applyWarp(node, b); };
+  const showTurn = (b, node) => {
+    if (!node) return;
+    // Text that wasn't turned yet has no inner box to turn: draw it again.
+    if (b.kind === "text" && !node.querySelector(".so-warp")) { clearTimeout(rt); renderOverlay(); return; }
+    SignageOverlay.applyWarp(node, b);
+  };
   function flipSel(axis) {
     const b = isSel("block") ? L.text.blocks[sel.i] : null;
-    if (!turnable(b)) return;
+    if (!flippable(b)) return;
     const k = axis === "v" ? "fv" : "fh";
     if (b[k]) delete b[k]; else b[k] = true;
     showTurn(b, blockNodes[sel.i]); change(); drawToolbar(); placeFrame();
@@ -2120,7 +2126,7 @@ async function renderLayers(main, id, kind) {
       if (ev.shiftKey) a = Math.round(a / 15) * 15;
       else { const n = Math.round(a / 45) * 45; if (Math.abs(a - n) < 3) a = n; } // a little pull to straight angles
       b.rot = Math.round(a * 10) / 10;
-      showTurn(b, node);
+      showTurn(b, blockNodes[sel.i] || node);
       rotHandle.dataset.deg = Math.round(b.rot) + "°";
     };
     const up = () => {
@@ -2212,7 +2218,7 @@ async function renderLayers(main, id, kind) {
       let d = (ev.clientX - sx) * dx, dv = dy ? (ev.clientY - sy) * dy : 0;
       if (!moved && Math.abs(d) < 2 && Math.abs(dv) < 2) return;
       moved = true;
-      if (turnable(b) && !b.pin) {
+      if (flippable(b) && !b.pin) {
         const fX = !!dx && !dy && r.width + d < -6, fY = !!dy && !dx && r.height + dv < -6;
         if (fX) d = -2 * r.width - d;
         if (fY) dv = -2 * r.height - dv;
@@ -2988,7 +2994,25 @@ async function renderLayers(main, id, kind) {
 
   // ---------- spacing (letter spacing sideways, line spacing up and down) ----------
   // For the whole text, or only the part highlighted in the "Selected text" box.
-  let spacingOpen = false, textBox = null;
+  let spacingOpen = false, textBox = null, curveOpen = false;
+  // ---------- text on a circle (b.curve: -100..100, how much of a full circle; + letters outside, - inside) ----------
+  function curvePanel(b) {
+    const val = h("strong", { class: "cv-val" });
+    const say = v => { val.textContent = !v ? "Straight" : (v > 0 ? "Outside " : "Inside ") + Math.abs(v) + "%"; };
+    const set = v => { v = Math.round(clampN(v, -100, 100)); if (v) b.curve = v; else delete b.curve; say(v); slider.value = v; change(); };
+    const slider = h("input", { type: "range", min: -100, max: 100, step: 1, value: b.curve || 0, oninput: e => set(Number(e.target.value)), onchange: () => drawToolbar() });
+    say(b.curve || 0);
+    const pre = (label, v, title) => h("button", { type: "button", class: "small" + ((b.curve || 0) === v ? " on" : ""), title, onclick: () => { set(v); drawToolbar(); } }, label);
+    return h("div", { class: "cv-panel" },
+      h("div", { class: "cv-row" }, h("span", { class: "small muted" }, "◡ Inside"), slider, h("span", { class: "small muted" }, "Outside ◠"), val),
+      h("div", { class: "cv-row" },
+        pre("◯ Inside, all round", -100, "The words go all the way round, on the inside of the circle"),
+        pre("◡ Smile", -40, "Bent down like a smile: the letters on the inside of the circle"),
+        pre("— Straight", 0, "No curve"),
+        pre("◠ Arch", 40, "Bent up like an arch: the letters on the outside of the circle"),
+        pre("◯ Outside, all round", 100, "The words go all the way round, on the outside of the circle")),
+      h("p", { class: "small muted", style: "margin:.2rem 0 0" }, "Drag the ⟳ dot to spin it to any angle. For text that keeps turning on the TV, pick the 🌀 Spin effect. Curved text is one line (new lines become spaces)."));
+  }
   const NORMAL_LH = 1.2;
   /** The highlighted part of the selected text: { s, e } character positions, or null for the whole text. */
   function textRange(b) {
@@ -3277,8 +3301,8 @@ async function renderLayers(main, id, kind) {
         oninput: e => { b.rot = (((Number(e.target.value) || 0) % 360) + 540) % 360 - 180; if (!b.rot) delete b.rot; showTurn(b, blockNodes[sel.i]); change(); } }), "°") : null,
       tbBtn("↺", false, () => turnSel(-90), "Turn a quarter to the left (90°)"),
       tbBtn("↻", false, () => turnSel(90), "Turn a quarter to the right (90°)"),
-      tbBtn("⇋ Flip", !!b.fh, () => flipSel("h"), "Mirror it sideways (left ↔ right). Or drag a side dot across to the other side."),
-      tbBtn("⇅ Flip", !!b.fv, () => flipSel("v"), "Turn it upside down as a mirror image (top ↔ bottom). Or drag the top or bottom dot across.")];
+      flippable(b) ? tbBtn("⇋ Flip", !!b.fh, () => flipSel("h"), "Mirror it sideways (left ↔ right). Or drag a side dot across to the other side.") : null,
+      flippable(b) ? tbBtn("⇅ Flip", !!b.fv, () => flipSel("v"), "Turn it upside down as a mirror image (top ↔ bottom). Or drag the top or bottom dot across.") : null];
   }
   function drawToolbar() {
     if (SIMPLE) { toolbar.replaceChildren(...simpleTools()); return; }
@@ -3345,7 +3369,10 @@ async function renderLayers(main, id, kind) {
           h("label", { class: "tb-num", title: "Width in % of the screen (0 = fit the text)" }, "Width", h("input", { type: "number", min: 0, max: 100, step: 1, value: b.w || 0,
             oninput: upd(e => { b.w = clampN(Number(e.target.value) || 0, 0, 100); }) })),
           tbBtn("↔↕ Spacing & thickness", spacingOpen, () => { spacingOpen = !spacingOpen; drawToolbar(); }, "Letter spacing (sideways), line spacing (up and down) and thickness (thin to heavy)"));
+        kids.push(...turnTools(b, true),
+          tbBtn("◠ Curve", curveOpen || !!b.curve, () => { curveOpen = !curveOpen; drawToolbar(); }, "Bend the words round a circle: the letters on the outside (an arch) or the inside (a smile), up to all the way round"));
         if (spacingOpen) kids.push(spacingPanel(b));
+        if (curveOpen) kids.push(curvePanel(b));
       } else if (b.kind === "video") {
         kids.push(h("strong", { class: "small" }, "🎬 " + ((b.image && b.image.name) || "Video")),
           h("select", { title: "How the video fills its box", onchange: upd(e => { b.fit = e.target.value; }) },
@@ -3652,7 +3679,7 @@ async function renderLayers(main, id, kind) {
       h("div", { class: "small muted ed-cat" }, title || (b.kind === "image" ? "Picture effect" : b.kind === "shape" ? "Shape effect" : "Text effect")),
       h("div", { class: "ed-fx" }, TEXT_FX_LABELS.map(([v, l]) => h("button", { type: "button", class: (b.fx || "none") === v ? "on" : "",
         onclick: () => { if (b.fx !== v && TEXT_FX_COLORS[v]) b.fxColor = TEXT_FX_COLORS[v]; b.fx = v; done(); drawSide(); } }, l))),
-      on && b.fx !== "grow" ? h("div", { class: "colors" }, colorIn(b.fxColor || "#facc15", v => { b.fxColor = v; done(); },
+      on && b.fx !== "grow" && b.fx !== "spin" ? h("div", { class: "colors" }, colorIn(b.fxColor || "#facc15", v => { b.fxColor = v; done(); },
         b.fx === "shadow" ? "Shadow color" : b.fx === "shine" ? "Shine color" : "Glow color")) : null,
       b.fx === "neon" && b.kind !== "image" ? h("p", { class: "small muted", style: "margin:.25rem 0 0" }, "Tip: neon looks best with white or light text and no box.") : null);
   }

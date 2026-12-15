@@ -869,3 +869,9 @@ body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-se
 .stl-len button { min-width: 2.4rem; justify-content: center; }
 @media (pointer: coarse) { .tl-fold { width: 32px; height: 28px; } }
 @media (max-width: 900px) and (pointer: coarse) { .tl-body { --hw: 122px; } .tl-add { margin-left: auto; min-width: 30px; } .tl-empty { right: .25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
+
+/* Text on a circle: the Curve panel under the toolbar. */
+.cv-panel { flex: 1 1 100%; display: flex; flex-direction: column; gap: .4rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.cv-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+.cv-row input[type=range] { flex: 1 1 160px; }
+.cv-val { min-width: 6.5em; font-variant-numeric: tabular-nums; font-size: .85rem; }

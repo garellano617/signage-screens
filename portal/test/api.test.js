@@ -2128,8 +2128,23 @@ test("pictures can be turned all the way round; pictures and shapes can be mirro
   assert.equal(out[2].fh, undefined, "only true flips");
   assert.equal(out[3].rot, -170);
   assert.ok(out[3].fh && out[3].fv, "shapes flip both ways");
-  assert.equal(out[4].rot, undefined, "text doesn't turn");
-  assert.equal(out[4].fh, undefined);
+  assert.equal(out[4].rot, 30, "text turns too");
+  assert.equal(out[4].fh, undefined, "but text isn't mirrored");
+});
+
+test("text on a circle: curve -100..100, and the spin effect", () => {
+  const { sanitizeLayers } = require("../src/layers");
+  const out = sanitizeLayers({ text: { enabled: true, blocks: [
+    { kind: "text", text: "Arch", curve: 40.4 }, { kind: "text", text: "Ring", curve: -250, fx: "spin" }, { kind: "text", text: "Flat", curve: 0 },
+    { kind: "image", mediaId: 5, curve: 50, fx: "spin" }, { kind: "text", text: "Odd", curve: "x", fx: "twirl" }] } }, () => true).text.blocks;
+  assert.equal(out[0].curve, 40);
+  assert.equal(out[1].curve, -100, "at most a full circle");
+  assert.equal(out[1].fx, "spin");
+  assert.equal(out[2].curve, undefined, "straight = no curve");
+  assert.equal(out[3].curve, undefined, "only text curves");
+  assert.equal(out[3].fx, "spin", "pictures can spin");
+  assert.equal(out[4].curve, undefined);
+  assert.equal(out[4].fx, "none");
 });
 
 test("a design keeps up to 500 texts, pictures and shapes", () => {

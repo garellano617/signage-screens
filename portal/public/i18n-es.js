@@ -330,3 +330,16 @@ Object.assign(window.I18N_ES.exact, {
   "Flipped sideways.": "Volteado de lado.", "Flipped upside down.": "Volteado de cabeza.",
   "Turn a quarter to the right": "Girar un cuarto a la derecha", "↻ Turn": "↻ Girar", "Mirror it sideways": "Voltearlo como espejo"
 });
+Object.assign(window.I18N_ES.exact, {
+  "🌀 Spin (keeps turning)": "🌀 Girar (sin parar)", "◠ Curve": "◠ Curva",
+  "Bend the words round a circle: the letters on the outside (an arch) or the inside (a smile), up to all the way round": "Doblar las palabras alrededor de un círculo: las letras por fuera (un arco) o por dentro (una sonrisa), hasta la vuelta completa",
+  "Straight": "Recto", "◡ Inside": "◡ Por dentro", "Outside ◠": "Por fuera ◠",
+  "◯ Inside, all round": "◯ Por dentro, vuelta completa", "◡ Smile": "◡ Sonrisa", "— Straight": "— Recto", "◠ Arch": "◠ Arco", "◯ Outside, all round": "◯ Por fuera, vuelta completa",
+  "The words go all the way round, on the inside of the circle": "Las palabras dan la vuelta completa, por dentro del círculo",
+  "Bent down like a smile: the letters on the inside of the circle": "Doblado hacia abajo como una sonrisa: las letras por dentro del círculo",
+  "No curve": "Sin curva",
+  "Bent up like an arch: the letters on the outside of the circle": "Doblado hacia arriba como un arco: las letras por fuera del círculo",
+  "The words go all the way round, on the outside of the circle": "Las palabras dan la vuelta completa, por fuera del círculo",
+  "Drag the ⟳ dot to spin it to any angle. For text that keeps turning on the TV, pick the 🌀 Spin effect. Curved text is one line (new lines become spaces).": "Arrastra el punto ⟳ para girarlo a cualquier ángulo. Para un texto que gire sin parar en la TV, elige el efecto 🌀 Girar. El texto curvo es una sola línea (los saltos de línea se vuelven espacios)."
+});
+window.I18N_ES.patterns.push(["Outside {0}%", "Por fuera {0}%"], ["Inside {0}%", "Por dentro {0}%"]);

@@ -97,8 +97,9 @@
   };
   /** Turned (b.rot, degrees clockwise) and mirrored (b.fh sideways, b.fv upside down): shapes and pictures. */
   function turnOf(b) {
-    if (!b || (b.kind !== "shape" && b.kind !== "image")) return "";
+    if (!b || (b.kind !== "shape" && b.kind !== "image" && b.kind !== "text")) return "";
     var t = b.rot ? "rotate(" + b.rot + "deg)" : "";
+    if (b.kind === "text") return t;
     if (b.fh || b.fv) t += (t ? " " : "") + "scale(" + (b.fh ? -1 : 1) + "," + (b.fv ? -1 : 1) + ")";
     return t;
   }
@@ -136,6 +137,7 @@
     var turn = turnOf(b);
     var W = t.offsetWidth, H = t.offsetHeight;
     if (!quadOn(b) || !W || !H) {
+      if (b.kind === "image" && t.querySelector("img")) child = t.querySelector("img");
       child.style.transformOrigin = ""; child.style.transform = turn;
       return;
     }
@@ -150,6 +152,71 @@
     var im = t.querySelector("img"); if (im) im.addEventListener("load", redo);
     if (global.ResizeObserver) { var ro = new ResizeObserver(redo); ro.observe(t); cleanups.push(function () { ro.disconnect(); }); }
     else { global.addEventListener("resize", redo); cleanups.push(function () { global.removeEventListener("resize", redo); }); }
+  }
+  // ---- text on a circle ----
+  // b.curve: -100..100 = how much of a full circle the words go round (100 = all the way). + = an arch, the letters
+  // on the outside of the circle; - = a smile, the letters on the inside. Each letter is placed and tilted on its own,
+  // keeping its part's colour, font, size and thickness. Sizes are in the text's em, so it scales with the screen.
+  var measureCtx = null;
+  function letterWidth(ch, font) {
+    if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
+    measureCtx.font = font;
+    return measureCtx.measureText(ch).width;
+  }
+  function curveLetters(box, b) {
+    var c = Math.max(-100, Math.min(100, Number(b.curve) || 0)), text = String(b.text || "").replace(/\n/g, " ");
+    box.innerHTML = "";
+    if (!c || !text) return;
+    var part = function (list, i) { var hit = null; (list || []).forEach(function (r) { if (r && r.s <= i && r.e > i) hit = r; }); return hit; };
+    var baseWt = b.wt || (b.bold ? 700 : 400), lh = 1.15, chars = [], L = 0;
+    for (var i = 0; i < text.length; i++) {
+      var cr = part(b.cruns, i), fr = part(b.fruns, i), zr = part(b.zruns, i), wr = part(b.wruns, i), rr = part(b.runs, i);
+      var z = zr ? zr.z : 1, wt = wr ? wr.wt : baseWt, fam = fontStack(fr ? fr.f : b.font);
+      var w = letterWidth(text[i], (b.italic ? "italic " : "") + wt + " 100px " + fam) / 100 * z + ((rr ? rr.ls : b.ls) || 0) * z;
+      chars.push({ ch: text[i], w: Math.max(0.05, w), z: z, wt: wt, fam: fam, col: cr ? cr.c : "", at: L });
+      L += Math.max(0.05, w);
+    }
+    var phi = Math.abs(c) / 100 * Math.PI * 2, out = c > 0, hMax = 0;
+    chars.forEach(function (o) { o.h = lh * o.z; hMax = Math.max(hMax, o.h); });
+    var R = Math.max(L / phi, out ? 0.2 : hMax * 1.15);
+    // Each letter's box around a circle centred on (0, 0); then everything is moved so the top-left is (0, 0).
+    var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    chars.forEach(function (o) {
+      var a = -phi / 2 + (o.at + o.w / 2) / R;
+      o.a = out ? a : -a;
+      o.left = -o.w / 2; o.top = out ? -R - o.h : R - o.h;
+      o.ox = o.w / 2; o.oy = out ? R + o.h : -(R - o.h);
+      var cs = Math.cos(o.a), sn = Math.sin(o.a);
+      [[o.left, o.top], [o.left + o.w, o.top], [o.left, o.top + o.h], [o.left + o.w, o.top + o.h]].forEach(function (p) {
+        var x = p[0] * cs - p[1] * sn, y = p[0] * sn + p[1] * cs;
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      });
+    });
+    var r3 = function (v) { return Math.round(v * 1000) / 1000 + "em"; };
+    box.style.width = r3(maxX - minX); box.style.height = r3(maxY - minY);
+    chars.forEach(function (o) {
+      var d = el("span", "so-curve-ch"), inner = el("span", "", o.ch);
+      d.style.left = r3(o.left - minX); d.style.top = r3(o.top - minY); d.style.width = r3(o.w); d.style.height = r3(o.h);
+      d.style.transformOrigin = r3(o.ox) + " " + r3(o.oy);
+      d.style.transform = "rotate(" + Math.round(o.a * 180 / Math.PI * 100) / 100 + "deg)";
+      inner.style.fontSize = o.z + "em"; inner.style.fontWeight = String(o.wt); inner.style.fontFamily = o.fam;
+      inner.style.lineHeight = String(lh);
+      if (o.col) inner.style.color = o.col;
+      d.appendChild(inner); box.appendChild(d);
+    });
+  }
+  /** Curved text: drawn now, and again once the fonts have loaded (letter widths depend on them). */
+  function watchCurve(t, b, cleanups) {
+    var box = el("div", "so-curve");
+    t.innerHTML = ""; t.appendChild(box);
+    t.className += " so-curved";
+    var redo = function () { if (box.isConnected || !cleanups.done) curveLetters(box, b); };
+    redo();
+    var fonts = global.document && document.fonts;
+    if (fonts) {
+      if (fonts.ready) fonts.ready.then(redo);
+      if (fonts.addEventListener) { fonts.addEventListener("loadingdone", redo); cleanups.push(function () { cleanups.done = true; fonts.removeEventListener("loadingdone", redo); }); }
+    }
   }
   /** Text stretched wider or narrower (b.sx, 1 = normal): a horizontal scale on top of where it sits. */
   function stretchOf(b) { return b.kind === "text" && b.sx && Math.abs(b.sx - 1) > 0.005 ? "scaleX(" + b.sx + ") " : ""; }
@@ -494,6 +561,7 @@
           if (b.h) { t.style.height = b.h + "em"; t.className += " so-hfix"; im.style.height = "100%"; im.style.objectFit = "fill"; }
         } else {
           fillText(t, b);
+          if (b.curve) watchCurve(t, b, cleanups);
           t.style.fontSize = (b.fs || SIZE[b.size] || SIZE.m) + "em";
           // Thickness: any value 100-900 (b.wt), else bold or normal.
           t.style.fontWeight = String(b.wt || (b.bold ? 700 : 400));
@@ -510,18 +578,19 @@
         if (b.fx && b.fx !== "none") textFx(t, b);
         t.style.background = rgba(b.bg, b.bgOpacity || 0);
         // A turned or mirrored picture: the picture (and its frame colour) turn inside its box.
-        if (b.kind === "image" && turnOf(b) && !quadOn(b) && t.firstElementChild) {
-          var tc = t.firstElementChild;
+        if (b.kind === "image" && turnOf(b) && !quadOn(b) && t.querySelector("img")) {
+          var tc = t.querySelector("img");
           tc.style.transform = turnOf(b);
           if (b.bgOpacity) { tc.style.background = t.style.background; t.style.background = ""; }
         }
         // Text with moved corners: the words and their box go in an inner box, which is the part that's reshaped.
-        if (b.kind === "text" && quadOn(b)) {
+        if (b.kind === "text" && (quadOn(b) || b.rot)) {
           var wrap = el("div", "so-warp");
           while (t.firstChild) wrap.appendChild(t.firstChild);
           wrap.style.background = t.style.background; t.style.background = "";
           t.appendChild(wrap);
           t.className += " so-warped";
+          if (!quadOn(b)) wrap.style.transform = turnOf(b);
         }
         if (free) { t.style.left = b.x + "%"; t.style.top = b.y + "%"; }
         else {
@@ -1749,5 +1818,5 @@
     return function () { cancelAnimationFrame(raf); global.removeEventListener("resize", onResize); if (ro) ro.disconnect(); };
   }
 
-  global.SignageOverlay = { fillText: fillText, applyWarp: applyWarp, turnOf: turnOf, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg };
+  global.SignageOverlay = { fillText: fillText, curveLetters: curveLetters, applyWarp: applyWarp, turnOf: turnOf, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg };
 })(window);

@@ -48,7 +48,7 @@ function sanitizeScenes(a) {
 }
 // How a text or picture comes in and goes out. small = small to big on the way in, big to small on the way out; big = the opposite.
 // Looks for a text or picture: glow, neon glow (flickers a little), shadow, shine (a light sweeps across), grow (gentle pulse).
-const TEXT_FX = ["none", "glow", "neon", "shadow", "shine", "grow"];
+const TEXT_FX = ["none", "glow", "neon", "shadow", "shine", "grow", "spin"];
 const TRANSITIONS = ["none", "fade", "small", "big", "left", "right", "top", "bottom", "spin", "pop", "flip"];
 const time = v =>(/^([01]\d|2[0-3]):[0-5]\d$/.test(v || "") ? v : "");
 
@@ -214,8 +214,10 @@ function sanitizeLayers(input, checkImage) {
       // Shapes, pictures and text with moved corners: [x, y] × 4 (top-left, top-right, bottom-right, bottom-left) as fractions of the box.
       ...((kind === "image" || kind === "shape" || kind === "text") && cleanQuad(b.quad) ? { quad: cleanQuad(b.quad) } : {}),
       // Pictures turned (degrees clockwise, -180..180); pictures and shapes mirrored sideways (fh) / upside down (fv).
-      ...(kind === "image" && Number(b.rot) ? { rot: Math.round((((Number(b.rot) % 360) + 540) % 360 - 180) * 10) / 10 } : {}),
+      ...((kind === "image" || kind === "text") && Number(b.rot) ? { rot: Math.round((((Number(b.rot) % 360) + 540) % 360 - 180) * 10) / 10 } : {}),
       ...((kind === "image" || kind === "shape") && b.fh === true ? { fh: true } : {}),
+      // Text on a circle: -100..100 = how much of a full circle it goes round (+ letters outside, - inside).
+      ...(kind === "text" && Math.round(Number(b.curve)) ? { curve: Math.max(-100, Math.min(100, Math.round(Number(b.curve)))) } : {}),
       ...((kind === "image" || kind === "shape") && b.fv === true ? { fv: true } : {}),
       // Widgets: their box's height (in % of the screen width, like w).
       ...(kind === "widget" ? { h: numf(b.h, 2, 100, 17) } : {}),
