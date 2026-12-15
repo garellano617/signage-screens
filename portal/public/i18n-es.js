@@ -318,3 +318,15 @@ Object.assign(window.I18N_ES.exact, {
   "← Earlier": "← Antes", "Later →": "Después →", "⧉ Copy": "⧉ Copiar", "🗑 Delete slide": "🗑 Borrar diapositiva"
 });
 window.I18N_ES.patterns.push(["Slide {0}", "Diapositiva {0}"], ["{0} slides, {1} in all. They play one after another, then start over.", "{0} diapositivas, {1} en total. Se muestran una tras otra y vuelven a empezar."]);
+Object.assign(window.I18N_ES.exact, {
+  "Drag to turn it all the way round (hold Shift for steps of 15°)": "Arrastra para girarlo, incluso una vuelta completa (mantén Shift para pasos de 15°)",
+  "Turn (degrees, clockwise). Or drag the ⟳ dot above it, all the way round.": "Giro (grados, a la derecha). O arrastra el punto ⟳ de arriba, incluso una vuelta completa.",
+  "Turn a quarter to the left (90°)": "Girar un cuarto a la izquierda (90°)", "Turn a quarter to the right (90°)": "Girar un cuarto a la derecha (90°)",
+  "⇋ Flip": "⇋ Voltear", "⇅ Flip": "⇅ Voltear",
+  "Mirror it sideways (left ↔ right). Or drag a side dot across to the other side.": "Voltearlo como espejo (izquierda ↔ derecha). O arrastra un punto lateral hasta el otro lado.",
+  "Turn it upside down as a mirror image (top ↔ bottom). Or drag the top or bottom dot across.": "Voltearlo de cabeza como espejo (arriba ↔ abajo). O arrastra el punto de arriba o de abajo hasta el otro lado.",
+  "Turn right 90°": "Girar a la derecha 90°", "Turn left 90°": "Girar a la izquierda 90°",
+  "Flip sideways": "Voltear de lado", "Flip upside down": "Voltear de cabeza",
+  "Flipped sideways.": "Volteado de lado.", "Flipped upside down.": "Volteado de cabeza.",
+  "Turn a quarter to the right": "Girar un cuarto a la derecha", "↻ Turn": "↻ Girar", "Mirror it sideways": "Voltearlo como espejo"
+});

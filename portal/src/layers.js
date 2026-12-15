@@ -213,6 +213,10 @@ function sanitizeLayers(input, checkImage) {
       ...(kind === "text" && Number(b.sx) > 0 && Math.abs(Number(b.sx) - 1) > 0.005 ? { sx: Math.round(numf(b.sx, 0.1, 10, 1) * 1000) / 1000 } : {}),
       // Shapes, pictures and text with moved corners: [x, y] × 4 (top-left, top-right, bottom-right, bottom-left) as fractions of the box.
       ...((kind === "image" || kind === "shape" || kind === "text") && cleanQuad(b.quad) ? { quad: cleanQuad(b.quad) } : {}),
+      // Pictures turned (degrees clockwise, -180..180); pictures and shapes mirrored sideways (fh) / upside down (fv).
+      ...(kind === "image" && Number(b.rot) ? { rot: Math.round((((Number(b.rot) % 360) + 540) % 360 - 180) * 10) / 10 } : {}),
+      ...((kind === "image" || kind === "shape") && b.fh === true ? { fh: true } : {}),
+      ...((kind === "image" || kind === "shape") && b.fv === true ? { fv: true } : {}),
       // Widgets: their box's height (in % of the screen width, like w).
       ...(kind === "widget" ? { h: numf(b.h, 2, 100, 17) } : {}),
       // Videos: their box (h in % of the screen width, like w), how they fill it, and sound (TV only; one video at a time).

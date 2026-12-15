@@ -1775,11 +1775,17 @@ async function renderLayers(main, id, kind) {
     const row = (icon, label, k, fn, on) => h("button", { type: "button", class: "ctx-item", disabled: !on, onclick: () => { closeMenu(); fn(); } },
       h("span", { class: "ctx-ic", "aria-hidden": "true" }, icon), h("span", { class: "ctx-label" }, label), k ? h("kbd", {}, key(k)) : null);
     const one = selectedBlocks().length === 1 && selectedBlocks()[0].kind === "text" ? selectedBlocks()[0] : null;
+    const tb = selectedBlocks().length === 1 && turnable(selectedBlocks()[0]) && !selectedBlocks()[0].pin ? selectedBlocks()[0] : null;
     ctxMenu = h("div", { class: "ctx-menu", role: "menu" },
       one ? row("✏️", "Edit the text", "Double-click", () => startTyping(L.text.blocks.indexOf(one)), true) : null,
       one ? h("button", { type: "button", class: "ctx-item", onclick: () => textMenu(x, y, one, 0, one.text.length) },
         h("span", { class: "ctx-ic", "aria-hidden": "true" }, "↕"), h("span", { class: "ctx-label" }, "Spacing: lines and letters"), h("kbd", {}, "›")) : null,
       one ? h("hr") : null,
+      tb ? row("↻", "Turn right 90°", "", () => turnSel(90), true) : null,
+      tb ? row("↺", "Turn left 90°", "", () => turnSel(-90), true) : null,
+      tb ? row("⇋", "Flip sideways", "", () => flipSel("h"), true) : null,
+      tb ? row("⇅", "Flip upside down", "", () => flipSel("v"), true) : null,
+      tb ? h("hr") : null,
       row("⧉", "Copy", "Ctrl+C", () => copySel(), has),
       row("🖌", "Copy the style", "Ctrl+Alt+C", copyStyle, has),
       row("📋", "Paste", "Ctrl+V", () => pasteClip(at), !!clipFor()),
@@ -2029,11 +2035,31 @@ async function renderLayers(main, id, kind) {
   let freeStretch = false, cornerMode = false;
   const frame = h("div", { class: "ed-frame", hidden: true });
   const PLAIN_QUAD = [0, 0, 1, 0, 1, 1, 0, 1];
+  // Shapes and pictures can be turned (b.rot) and mirrored (b.fh sideways, b.fv upside down).
+  const turnable = b => !!b && (b.kind === "shape" || b.kind === "image");
+  /** Shows a turn or mirror right away on the design (the full redraw follows with change()). */
+  const showTurn = (b, node) => { if (node) SignageOverlay.applyWarp(node, b); };
+  function flipSel(axis) {
+    const b = isSel("block") ? L.text.blocks[sel.i] : null;
+    if (!turnable(b)) return;
+    const k = axis === "v" ? "fv" : "fh";
+    if (b[k]) delete b[k]; else b[k] = true;
+    showTurn(b, blockNodes[sel.i]); change(); drawToolbar(); placeFrame();
+  }
+  function turnSel(d) {
+    const b = isSel("block") ? L.text.blocks[sel.i] : null;
+    if (!turnable(b)) return;
+    b.rot = ((((b.rot || 0) + d) + 540) % 360) - 180;
+    if (!b.rot) delete b.rot;
+    showTurn(b, blockNodes[sel.i]); change(); drawToolbar(); drawSide(); placeFrame();
+  }
   const quadDots = [0, 1, 2, 3].map(k => h("span", { class: "ed-q", title: "Drag this corner to reshape", onpointerdown: e => quadDrag(e, k) }));
   const quadBox = h("div", { class: "ed-quad", hidden: true }, ...quadDots);
   /** Where a corner of the box (u, v as fractions) shows on the screen, with the shape's turn. */
   function quadPoint(r, b, u, v) {
-    const W = r.width, H = r.height, a = (b.kind === "shape" && b.rot ? b.rot : 0) * Math.PI / 180;
+    const W = r.width, H = r.height, a = (turnable(b) && b.rot ? b.rot : 0) * Math.PI / 180;
+    if (turnable(b) && b.fh) u = 1 - u;
+    if (turnable(b) && b.fv) v = 1 - v;
     const px = u * W - W / 2, py = v * H - H / 2;
     return [r.left + W / 2 + px * Math.cos(a) - py * Math.sin(a), r.top + H / 2 + px * Math.sin(a) + py * Math.cos(a)];
   }
@@ -2050,13 +2076,15 @@ async function renderLayers(main, id, kind) {
     e.preventDefault(); e.stopPropagation(); unfocus();
     const b = L.text.blocks[sel.i], node = blockNodes[sel.i];
     if (!b || !node) return;
-    const r = node.getBoundingClientRect(), a = -(b.kind === "shape" && b.rot ? b.rot : 0) * Math.PI / 180;
+    const r = node.getBoundingClientRect(), a = -(turnable(b) && b.rot ? b.rot : 0) * Math.PI / 180;
     const start = (b.quad || PLAIN_QUAD).slice();
     let moved = false;
     const mv = ev => {
       // Back into the box's own (unturned) frame, as fractions of its width and height.
       const px = ev.clientX - (r.left + r.width / 2), py = ev.clientY - (r.top + r.height / 2);
       let u = (px * Math.cos(a) - py * Math.sin(a)) / r.width + 0.5, v = (px * Math.sin(a) + py * Math.cos(a)) / r.height + 0.5;
+      if (b.fh) u = 1 - u;
+      if (b.fv) v = 1 - v;
       // A little pull back to the corner's own spot (so it's easy to put back).
       if (Math.abs(u - PLAIN_QUAD[k * 2]) < 0.02 && Math.abs(v - PLAIN_QUAD[k * 2 + 1]) < 0.02) { u = PLAIN_QUAD[k * 2]; v = PLAIN_QUAD[k * 2 + 1]; }
       const q = start.slice(); q[k * 2] = Math.round(clampN(u, -3, 4) * 10000) / 10000; q[k * 2 + 1] = Math.round(clampN(v, -3, 4) * 10000) / 10000;
@@ -2073,26 +2101,34 @@ async function renderLayers(main, id, kind) {
   HANDLES.forEach(([k, dx, dy]) => frame.append(h("span", { class: "ed-h ed-h-" + k, title: dx && dy ? "Drag to resize" : dx ? "Drag to change the width" : "Drag to change the height",
     onpointerdown: e => resizeDrag(e, dx, dy) })));
   // Shapes: a handle above the frame turns the shape (around its middle). Shift = steps of 15°.
-  const rotHandle = h("span", { class: "ed-rot", title: "Drag to turn the shape (hold Shift for steps of 15°)", "aria-label": "Turn", onpointerdown: e => rotateDrag(e) }, "⟳");
+  const rotHandle = h("span", { class: "ed-rot", title: "Drag to turn it all the way round (hold Shift for steps of 15°)", "aria-label": "Turn", onpointerdown: e => rotateDrag(e) }, "⟳");
   frame.append(rotHandle);
   function rotateDrag(e) {
     e.preventDefault(); e.stopPropagation(); unfocus();
     const b = L.text.blocks[sel.i], node = blockNodes[sel.i];
-    if (!b || b.kind !== "shape" || !node) return;
+    if (!turnable(b) || !node) return;
     const r = node.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    const svg = node.querySelector("svg");
+    // Turns by how far the pointer goes round the middle (from where the drag started): all the way round, either way.
+    const ang = ev => Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180 / Math.PI;
+    const a0 = ang(e), rot0 = b.rot || 0;
+    let moved = false;
     const mv = ev => {
-      let a = Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180 / Math.PI + 90;
-      a = ((a + 540) % 360) - 180;
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return;
+      moved = true;
+      let a = rot0 + ang(ev) - a0;
+      a = ((a % 360) + 540) % 360 - 180;
       if (ev.shiftKey) a = Math.round(a / 15) * 15;
       else { const n = Math.round(a / 45) * 45; if (Math.abs(a - n) < 3) a = n; } // a little pull to straight angles
       b.rot = Math.round(a * 10) / 10;
-      if (svg) svg.style.transform = "rotate(" + b.rot + "deg)";
+      showTurn(b, node);
       rotHandle.dataset.deg = Math.round(b.rot) + "°";
     };
     const up = () => {
       window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
-      delete rotHandle.dataset.deg; change(); drawToolbar(); drawSide();
+      delete rotHandle.dataset.deg;
+      if (!moved) return;
+      if (!b.rot) delete b.rot;
+      change(); drawToolbar(); drawSide();
     };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
   }
@@ -2129,6 +2165,7 @@ async function renderLayers(main, id, kind) {
       Object.assign(frame.style, { left: (r.left - box.left) + "px", top: (r.top - box.top) + "px", width: (r.right - r.left) + "px", height: (r.bottom - r.top) + "px" });
       frame.classList.toggle("text", !group && L.text.blocks[sel.i].kind === "text");
       frame.classList.toggle("shape", !group && L.text.blocks[sel.i].kind === "shape");
+      frame.classList.toggle("turnable", !group && turnable(L.text.blocks[sel.i]));
       frame.classList.toggle("box", !group && (L.text.blocks[sel.i].kind === "widget" || L.text.blocks[sel.i].kind === "video" || L.text.blocks[sel.i].kind === "image"));
     }
     // Moving corners: the corner dots take over from the resize handles.
@@ -2168,10 +2205,24 @@ async function renderLayers(main, id, kind) {
     node.className = node.className.replace(/\bso-pos-\S+/, "").trim();
     node.classList.add("so-free");
     let moved = false;
+    // Pictures and shapes: a side dot dragged right across to the other side mirrors it (like turning a page over).
+    const fh0 = !!b.fh, fv0 = !!b.fv;
+    let flipX = false, flipY = false;
     const mv = ev => {
-      const d = (ev.clientX - sx) * dx, dv = dy ? (ev.clientY - sy) * dy : 0;
+      let d = (ev.clientX - sx) * dx, dv = dy ? (ev.clientY - sy) * dy : 0;
       if (!moved && Math.abs(d) < 2 && Math.abs(dv) < 2) return;
       moved = true;
+      if (turnable(b) && !b.pin) {
+        const fX = !!dx && !dy && r.width + d < -6, fY = !!dy && !dx && r.height + dv < -6;
+        if (fX) d = -2 * r.width - d;
+        if (fY) dv = -2 * r.height - dv;
+        if (fX !== flipX || fY !== flipY) {
+          flipX = fX; flipY = fY;
+          if (fh0 !== flipX) b.fh = true; else delete b.fh;
+          if (fv0 !== flipY) b.fv = true; else delete b.fv;
+          showTurn(b, node);
+        }
+      }
       const f = dx && dy ? cornerFactor(ev, r, dx, dy, sx, sy, boxy ? 10 : 14) : 1;
       // Shift held (or "Free stretch" on): width and height change separately, so it can be stretched out of shape.
       const loose = ev.shiftKey || freeStretch;
@@ -2216,13 +2267,15 @@ async function renderLayers(main, id, kind) {
       }
       // Keep the opposite side where it was.
       const nr = node.getBoundingClientRect();
-      b.x = Math.round((dx < 0 ? right - nr.width / box.width * 100 : x0) * 10) / 10;
-      b.y = Math.round((dy < 0 ? bottom - nr.height / box.height * 100 : y0) * 10) / 10;
+      const nw = nr.width / box.width * 100, nh = nr.height / box.height * 100;
+      // Mirrored by dragging across: it now sits on the other side of the side that stayed put.
+      b.x = Math.round((flipX ? (dx < 0 ? right : x0 - nw) : dx < 0 ? right - nw : x0) * 10) / 10;
+      b.y = Math.round((flipY ? (dy < 0 ? bottom : y0 - nh) : dy < 0 ? bottom - nh : y0) * 10) / 10;
       Object.assign(node.style, { left: b.x + "%", top: b.y + "%", right: "auto", bottom: "auto", transform: tfOf(b), transformOrigin: "0 0" });
     };
     const up = () => {
       window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
-      if (moved) { change(); drawToolbar(); }
+      if (moved) { change(); drawToolbar(); if (flipX || flipY) toast(flipX ? "Flipped sideways." : "Flipped upside down."); }
     };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
   }
@@ -3209,11 +3262,23 @@ async function renderLayers(main, id, kind) {
         h("span", { class: "small muted" }, "Drag it on the screen to move it.")];
     }
     if (b.kind === "image") {
-      return [h("strong", { class: "small" }, "🖼 Picture"), ...sizeBtns(b), delBtn,
+      return [h("strong", { class: "small" }, "🖼 Picture"), ...sizeBtns(b),
+        h("button", { type: "button", class: "small", title: "Turn a quarter to the right", onclick: () => turnSel(90) }, "↻ Turn"),
+        h("button", { type: "button", class: "small" + (b.fh ? " on" : ""), title: "Mirror it sideways", onclick: () => flipSel("h") }, "⇋ Flip"), delBtn,
         h("span", { class: "small muted" }, "To swap it, tap another picture in the Media tab. Drag it on the screen to move it.")];
     }
     const name = b.kind === "video" ? "🎬 Video" : b.kind === "widget" ? "🧩 " + widgetLabel(b) : b.kind === "shape" ? "◆ " + shapeLabel(b) : "Item";
     return [h("strong", { class: "small" }, name), ...sizeBtns(b), delBtn, h("span", { class: "small muted" }, "Drag it on the screen to move it.")];
+  }
+  /** Turn and flip: the angle, a quarter turn either way, and mirror sideways / upside down. */
+  function turnTools(b, withAngle) {
+    return [
+      withAngle ? h("label", { class: "tb-num", title: "Turn (degrees, clockwise). Or drag the ⟳ dot above it, all the way round." }, "⟳", h("input", { type: "number", min: -180, max: 180, step: 1, value: Math.round(b.rot || 0), style: "width:64px",
+        oninput: e => { b.rot = (((Number(e.target.value) || 0) % 360) + 540) % 360 - 180; if (!b.rot) delete b.rot; showTurn(b, blockNodes[sel.i]); change(); } }), "°") : null,
+      tbBtn("↺", false, () => turnSel(-90), "Turn a quarter to the left (90°)"),
+      tbBtn("↻", false, () => turnSel(90), "Turn a quarter to the right (90°)"),
+      tbBtn("⇋ Flip", !!b.fh, () => flipSel("h"), "Mirror it sideways (left ↔ right). Or drag a side dot across to the other side."),
+      tbBtn("⇅ Flip", !!b.fv, () => flipSel("v"), "Turn it upside down as a mirror image (top ↔ bottom). Or drag the top or bottom dot across.")];
   }
   function drawToolbar() {
     if (SIMPLE) { toolbar.replaceChildren(...simpleTools()); return; }
@@ -3302,14 +3367,14 @@ async function renderLayers(main, id, kind) {
           h("label", { class: "tb-num", title: "How see-through the inside is (0 = no inside, only the border)" }, "", h("input", { type: "range", min: 0, max: 100, value: b.fillOpacity, style: "width:70px", oninput: upd(e => { b.fillOpacity = Number(e.target.value); }) })),
           colorIn(b.stroke, v => { b.stroke = v; if (!b.sw) { b.sw = 0.4; drawToolbar(); } change(); drawSide(); }, "Border"),
           h("label", { class: "tb-num", title: "Border thickness" }, "Thickness", h("input", { type: "range", min: 0, max: 3, step: 0.05, value: b.sw || 0, style: "width:90px", oninput: upd(e => { b.sw = Number(e.target.value); }) })),
-          h("label", { class: "tb-num", title: "Turn (degrees, clockwise)" }, "⟳", h("input", { type: "number", min: -180, max: 180, step: 1, value: Math.round(b.rot || 0), style: "width:64px",
-            oninput: upd(e => { b.rot = ((Number(e.target.value) || 0) + 540) % 360 - 180; drawSide(); }) }), "°"));
+          ...turnTools(b, true));
       } else {
         kids.push(h("strong", { class: "small" }, "Picture"),
           h("label", { class: "tb-num", title: "Width in % of the screen" }, "Width", h("input", { type: "range", min: 3, max: 100, value: b.w || 30, style: "width:120px",
             oninput: upd(e => { b.w = Number(e.target.value); }) })),
           colorIn(b.bg, v => { b.bg = v; if (!b.bgOpacity) { b.bgOpacity = 100; drawToolbar(); } change(); }, "Frame"),
-          h("label", { class: "tb-num" }, "", h("input", { type: "range", min: 0, max: 100, value: b.bgOpacity, style: "width:70px", title: "Frame opacity", oninput: upd(e => { b.bgOpacity = Number(e.target.value); }) })));
+          h("label", { class: "tb-num" }, "", h("input", { type: "range", min: 0, max: 100, value: b.bgOpacity, style: "width:70px", title: "Frame opacity", oninput: upd(e => { b.bgOpacity = Number(e.target.value); }) })),
+          ...turnTools(b, true));
       }
       if (b.locked) {
         kids.length = 0;

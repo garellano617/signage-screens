@@ -301,3 +301,15 @@ Object.assign(window.I18N_PT.exact, {
   "← Earlier": "← Antes", "Later →": "Depois →", "⧉ Copy": "⧉ Copiar", "🗑 Delete slide": "🗑 Excluir slide"
 });
 window.I18N_PT.patterns.push(["Slide {0}", "Slide {0}"], ["{0} slides, {1} in all. They play one after another, then start over.", "{0} slides, {1} no total. Eles passam um depois do outro e começam de novo."]);
+Object.assign(window.I18N_PT.exact, {
+  "Drag to turn it all the way round (hold Shift for steps of 15°)": "Arraste para girar, até uma volta inteira (segure Shift para passos de 15°)",
+  "Turn (degrees, clockwise). Or drag the ⟳ dot above it, all the way round.": "Giro (graus, sentido horário). Ou arraste o ponto ⟳ acima, até uma volta inteira.",
+  "Turn a quarter to the left (90°)": "Girar um quarto para a esquerda (90°)", "Turn a quarter to the right (90°)": "Girar um quarto para a direita (90°)",
+  "⇋ Flip": "⇋ Espelhar", "⇅ Flip": "⇅ Espelhar",
+  "Mirror it sideways (left ↔ right). Or drag a side dot across to the other side.": "Espelhar na horizontal (esquerda ↔ direita). Ou arraste um ponto lateral até o outro lado.",
+  "Turn it upside down as a mirror image (top ↔ bottom). Or drag the top or bottom dot across.": "Espelhar de cabeça para baixo (cima ↔ baixo). Ou arraste o ponto de cima ou de baixo até o outro lado.",
+  "Turn right 90°": "Girar 90° para a direita", "Turn left 90°": "Girar 90° para a esquerda",
+  "Flip sideways": "Espelhar na horizontal", "Flip upside down": "Espelhar de cabeça para baixo",
+  "Flipped sideways.": "Espelhado na horizontal.", "Flipped upside down.": "Espelhado de cabeça para baixo.",
+  "Turn a quarter to the right": "Girar um quarto para a direita", "↻ Turn": "↻ Girar", "Mirror it sideways": "Espelhar na horizontal"
+});

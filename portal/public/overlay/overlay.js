@@ -95,12 +95,19 @@
     heart: ["Heart", '<path d="M50 96 C18 72 0 54 0 30 C0 12 13 0 29 0 C39 0 46 6 50 13 C54 6 61 0 71 0 C87 0 100 12 100 30 C100 54 82 72 50 96 Z"/>', 16, 15],
     line: ["Line", '<rect x="0" y="0" width="100" height="100"/>', 40, 0.8]
   };
+  /** Turned (b.rot, degrees clockwise) and mirrored (b.fh sideways, b.fv upside down): shapes and pictures. */
+  function turnOf(b) {
+    if (!b || (b.kind !== "shape" && b.kind !== "image")) return "";
+    var t = b.rot ? "rotate(" + b.rot + "deg)" : "";
+    if (b.fh || b.fv) t += (t ? " " : "") + "scale(" + (b.fh ? -1 : 1) + "," + (b.fv ? -1 : 1) + ")";
+    return t;
+  }
   function shapeSvg(b) {
     var sh = SHAPES[b.shape] || SHAPES.square;
     var fill = sh[4] ? "none" : rgba(b.fill || "#dc2626", b.fillOpacity === undefined ? 100 : b.fillOpacity);
     var sw = b.sw || (sh[4] ? 0.6 : 0);
     // The border keeps its thickness (in % of the screen width) however the shape is stretched.
-    var rot = b.rot ? "transform:rotate(" + b.rot + "deg);" : "";
+    var rot = turnOf(b) ? "transform:" + turnOf(b) + ";" : "";
     return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="display:block;width:100%;height:100%;overflow:visible;' + rot + '">' +
       '<g fill="' + fill + '" stroke="' + (sw ? b.stroke || "#ffffff" : "none") + '" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" style="stroke-width:' + sw + 'em">' +
       sh[1].replace(/\/>/g, ' vector-effect="non-scaling-stroke"/>') + '</g></svg>';
@@ -126,14 +133,14 @@
   function applyWarp(t, b) {
     var child = t.firstElementChild;
     if (!child) return;
-    var rot = b.kind === "shape" && b.rot ? b.rot : 0;
+    var turn = turnOf(b);
     var W = t.offsetWidth, H = t.offsetHeight;
     if (!quadOn(b) || !W || !H) {
-      child.style.transformOrigin = ""; child.style.transform = rot ? "rotate(" + rot + "deg)" : "";
+      child.style.transformOrigin = ""; child.style.transform = turn;
       return;
     }
     child.style.transformOrigin = "0 0";
-    child.style.transform = (rot ? "translate(" + W / 2 + "px," + H / 2 + "px) rotate(" + rot + "deg) translate(" + -W / 2 + "px," + -H / 2 + "px) " : "") + warpMatrix(b.quad, W, H);
+    child.style.transform = (turn ? "translate(" + W / 2 + "px," + H / 2 + "px) " + turn + " translate(" + -W / 2 + "px," + -H / 2 + "px) " : "") + warpMatrix(b.quad, W, H);
   }
   /** Keeps the moved corners right as the box changes size (pictures loading, the window or the preview changing size). */
   function watchWarp(t, b, cleanups) {
@@ -502,6 +509,12 @@
         if (b.above) t.style.zIndex = "2";
         if (b.fx && b.fx !== "none") textFx(t, b);
         t.style.background = rgba(b.bg, b.bgOpacity || 0);
+        // A turned or mirrored picture: the picture (and its frame colour) turn inside its box.
+        if (b.kind === "image" && turnOf(b) && !quadOn(b) && t.firstElementChild) {
+          var tc = t.firstElementChild;
+          tc.style.transform = turnOf(b);
+          if (b.bgOpacity) { tc.style.background = t.style.background; t.style.background = ""; }
+        }
         // Text with moved corners: the words and their box go in an inner box, which is the part that's reshaped.
         if (b.kind === "text" && quadOn(b)) {
           var wrap = el("div", "so-warp");
@@ -1736,5 +1749,5 @@
     return function () { cancelAnimationFrame(raf); global.removeEventListener("resize", onResize); if (ro) ro.disconnect(); };
   }
 
-  global.SignageOverlay = { fillText: fillText, applyWarp: applyWarp, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg };
+  global.SignageOverlay = { fillText: fillText, applyWarp: applyWarp, turnOf: turnOf, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg };
 })(window);

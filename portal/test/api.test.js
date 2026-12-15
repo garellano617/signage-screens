@@ -2115,6 +2115,23 @@ test("stretch and moved corners: text sx, picture height and corners are kept an
   assert.equal(out[8].quad, undefined, "not widgets");
 });
 
+test("pictures can be turned all the way round; pictures and shapes can be mirrored", () => {
+  const { sanitizeLayers } = require("../src/layers");
+  const out = sanitizeLayers({ text: { enabled: true, blocks: [
+    { kind: "image", mediaId: 5, rot: 270, fh: true }, { kind: "image", mediaId: 5, rot: -45.26, fv: true }, { kind: "image", mediaId: 5, rot: 0, fh: "yes" },
+    { kind: "shape", shape: "arrow", rot: 190, fh: true, fv: true }, { kind: "text", text: "No", rot: 30, fh: true }] } }, () => true).text.blocks;
+  assert.equal(out[0].rot, -90, "270° = a quarter to the left");
+  assert.equal(out[0].fh, true);
+  assert.equal(out[1].rot, -45.3);
+  assert.equal(out[1].fv, true);
+  assert.equal(out[2].rot, undefined, "not turned");
+  assert.equal(out[2].fh, undefined, "only true flips");
+  assert.equal(out[3].rot, -170);
+  assert.ok(out[3].fh && out[3].fv, "shapes flip both ways");
+  assert.equal(out[4].rot, undefined, "text doesn't turn");
+  assert.equal(out[4].fh, undefined);
+});
+
 test("a design keeps up to 500 texts, pictures and shapes", () => {
   const { sanitizeLayers } = require("../src/layers");
   const many = n => sanitizeLayers({ text: { enabled: true, blocks: Array.from({ length: n }, (_, k) => ({ kind: "text", text: "Line " + k, grp: k < 10 ? 1 : 0 })) } }, () => true).text.blocks;
