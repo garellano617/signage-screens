@@ -463,6 +463,8 @@ class PlaybackEngine(
         wv.settings.javaScriptEnabled = true
         // Web pages at their normal size, whatever the TV's text-size (accessibility) setting is.
         wv.settings.textZoom = 100
+        wv.settings.minimumFontSize = 1
+        wv.settings.minimumLogicalFontSize = 1
         wv.settings.domStorageEnabled = true
         wv.settings.mediaPlaybackRequiresUserGesture = false
         wv.settings.loadWithOverviewMode = true
@@ -528,6 +530,9 @@ class PlaybackEngine(
             w.settings.javaScriptEnabled = true
             // Same size as designed, whatever the TV's text-size (accessibility) setting is.
             w.settings.textZoom = 100
+            // Small text at its designed size (WebView otherwise makes text under 8 px bigger).
+            w.settings.minimumFontSize = 1
+            w.settings.minimumLogicalFontSize = 1
             if (android.os.Build.VERSION.SDK_INT >= 23) w.settings.offscreenPreRaster = true
             w.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) { widgetReady = true }
