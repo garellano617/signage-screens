@@ -57,6 +57,25 @@ jobs:
           } > player-android/keystore.properties
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
+      # The Amazon edition's own release key (Amazon refuses Android's debug key). Without it the Amazon build is unsigned.
+      - name: Amazon signing key
+        if: steps.key.outputs.ready == 'true'
+        env:
+          AMZ_B64: ${{ secrets.PLAYER_AMAZON_KEYSTORE_B64 }}
+          AMZ_PASSWORD: ${{ secrets.PLAYER_AMAZON_KEY_PASSWORD }}
+        run: |
+          if [ -z "$AMZ_B64" ] || [ -z "$AMZ_PASSWORD" ]; then
+            echo "::warning::No PLAYER_AMAZON_KEYSTORE_B64 / PLAYER_AMAZON_KEY_PASSWORD: the Amazon build is unsigned and can't be uploaded to Amazon."
+            exit 0
+          fi
+          echo "$AMZ_B64" | base64 -d > player-android/amazon.jks
+          {
+            echo "storeFile=amazon.jks"
+            echo "storePassword=$AMZ_PASSWORD"
+            echo "keyAlias=premier-signage-amazon"
+            echo "keyPassword=$AMZ_PASSWORD"
+          } > player-android/amazon-keystore.properties
+
       - name: Build and test
         if: steps.key.outputs.ready == 'true'
         working-directory: player-android

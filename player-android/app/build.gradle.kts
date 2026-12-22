@@ -15,6 +15,12 @@ val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
+// The Amazon edition's own release key (Amazon refuses apps signed with Android's debug key): amazon-keystore.properties
+// next to settings.gradle.kts, same four lines. Never committed. Without it the Amazon build comes out unsigned.
+val amazonKeyProps = Properties().apply {
+    val f = rootProject.file("amazon-keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
 
 android {
     namespace = "com.signage.player"
@@ -34,6 +40,14 @@ android {
     }
 
     signingConfigs {
+        create("amazon") {
+            if (amazonKeyProps.isNotEmpty()) {
+                storeFile = file(amazonKeyProps.getProperty("storeFile")).let { if (it.isAbsolute) it else rootProject.file(amazonKeyProps.getProperty("storeFile")) }
+                storePassword = amazonKeyProps.getProperty("storePassword")
+                keyAlias = amazonKeyProps.getProperty("keyAlias")
+                keyPassword = amazonKeyProps.getProperty("keyPassword")
+            }
+        }
         create("release") {
             if (keystoreProps.isNotEmpty()) {
                 storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
@@ -58,6 +72,8 @@ android {
             initWith(getByName("release"))
             matchingFallbacks += "release"
             buildConfigField("boolean", "AMAZON", "true")
+            // Its own release key, never the debug key (see amazonKeyProps).
+            signingConfig = if (amazonKeyProps.isNotEmpty()) signingConfigs.getByName("amazon") else null
         }
     }
 

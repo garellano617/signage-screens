@@ -7,3 +7,7 @@ local.properties
 *.jks
 .idea/
 *.iml
+
+# Signing key settings (never commit)
+keystore.properties
+amazon-keystore.properties

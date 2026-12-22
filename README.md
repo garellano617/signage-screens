@@ -123,6 +123,7 @@ Double-click `player-android\build-apk.cmd`.
 - Java and the Android SDK live in `C:\Users\servi\android-build`. Nothing is installed system-wide.
 - The finished APK is copied into the portal, so **Settings → Download player app** serves it.
 - Recommended: `build-apk.cmd https://signage.precom.net` builds the portal address into the app, so TVs skip the address screen.
+- **Amazon edition key:** Amazon refuses apps signed with Android's debug key, so the Amazon edition has its own release key (`premier-signage-amazon`, kept outside the repo in `C:\Users\servi\android-build\keys`, with its password in the KEEP-SAFE file there). Locally, `player-android\amazon-keystore.properties` (gitignored) points to it. In GitHub it needs the secrets `PLAYER_AMAZON_KEYSTORE_B64` (the .jks, base64) and `PLAYER_AMAZON_KEY_PASSWORD`; without them the workflow's Amazon build is unsigned. The sideloaded app keeps its original key, because TVs only accept updates signed with the key they were installed with.
 - To sign with your own key instead of the debug key, create `player-android\keystore.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Don't switch keys once TVs are installed: Android only accepts updates signed with the same key, so every TV would need the app removed and installed again.
 
 ### Automatic player updates
