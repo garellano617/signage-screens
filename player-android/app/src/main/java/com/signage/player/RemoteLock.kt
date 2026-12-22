@@ -1,0 +1,49 @@
+package com.signage.player
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.provider.Settings
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
+
+/**
+ * Remote lock (optional; switched on once in the TV's Settings → Accessibility → Premier Signage).
+ *
+ * The TV handles some remote buttons itself (Home, Netflix, YouTube, Prime Video, Input, Settings…), so the
+ * player never sees them and can't stop them. An accessibility service gets every button first: while the
+ * player is on screen it swallows all but volume, power, Back and the arrows/OK (those reach the player, which
+ * blocks them itself and keeps Back ×3 to exit). Android also lets an app with this service on bring itself
+ * back to the front, which kiosk mode uses when another app opens anyway.
+ * Not in the Amazon edition (src/amazon/AndroidManifest.xml removes it).
+ */
+class RemoteLock : AccessibilityService() {
+    override fun onServiceConnected() { service = this }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { if (service === this) service = null; return super.onUnbind(intent) }
+    override fun onDestroy() { if (service === this) service = null; super.onDestroy() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onInterrupt() {}
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (BuildConfig.AMAZON || !playerOnScreen || setupOpen) return false
+        return when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+            KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_SLEEP, KeyEvent.KEYCODE_WAKEUP,
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> false
+            else -> true
+        }
+    }
+
+    companion object {
+        @Volatile var service: RemoteLock? = null
+        /** Set by the player: it's in front (keys are blocked only then), and whether its setup screen is open. */
+        @Volatile var playerOnScreen = false
+        @Volatile var setupOpen = false
+
+        /** Switched on in Settings (the service may take a moment to connect after that). */
+        fun isOn(ctx: Context): Boolean = service != null || runCatching {
+            (Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
+                .split(':').any { it.startsWith(ctx.packageName + "/") }
+        }.getOrDefault(false)
+    }
+}

@@ -20,6 +20,10 @@
     <string name="menu_kiosk_on">Kiosk mode: use as home screen</string>
     <string name="menu_kiosk_off">Turn off kiosk mode</string>
     <string name="kiosk_needs_autostart">Also choose \"Allow auto-start\" in this menu, so the player comes back by itself when another app opens.</string>
+    <string name="remote_lock_label">Premier Signage remote lock</string>
+    <string name="remote_lock_desc">While the sign is playing, the remote\'s app buttons (Home, Netflix, YouTube, Input…) do nothing, so nobody leaves the sign by mistake. Volume and power still work. Press Back 3 times on the sign to exit it.</string>
+    <string name="menu_remote_lock">Block the remote\'s app buttons (Netflix, Home…)</string>
+    <string name="remote_lock_how">Pick \"Premier Signage remote lock\" and turn it on. If it\'s greyed out: Settings → Apps → Premier Signage → ⋮ → Allow restricted settings, then try again.</string>
     <string name="menu_autostart">Allow auto-start (display over other apps)</string>
     <string name="menu_exit">Exit player</string>
     <string name="back_to_exit">Press Back %1$d more time(s) to exit · hold Back 3 seconds for the menu</string>

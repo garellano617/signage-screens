@@ -141,6 +141,8 @@ Shows each client's plan, monthly amount and paid / overdue status from the bill
 - Staff see **App problems reported by TVs** on this page when a player app crashes.
 - Not supported: Samsung (Tizen) and LG (webOS) smart TVs' own systems, Roku, Apple TV. Use an Android TV box or Fire TV Stick plugged into those TVs.
 
+**Remote lock (blocks Netflix, YouTube, Home and other app buttons):** on the TV, hold **Back** for 3 seconds → **Block the remote's app buttons**. In the TV's Accessibility settings that open, pick **Premier Signage remote lock** and turn it on (if it's greyed out: Settings → Apps → Premier Signage → ⋮ → **Allow restricted settings**, then try again). While the sign plays, the app buttons do nothing; volume and power still work, and Back 3 times still exits. The screen's page shows **Remote lock: On**. A few TVs send some buttons straight to the TV's own system; for those, kiosk mode brings the player back.
+
 **Kiosk mode without device owner** (player menu → Kiosk mode): the player is the home screen. If an app button on the remote (Netflix, YouTube, Home…) opens another app, the player comes back by itself within a few seconds. For that, also choose **Allow auto-start** in the player menu. The other app may show for a moment; to stop those buttons completely, use device owner (below). The player leaves Android's update and settings screens alone.
 
 ### Device owner (optional: locked kiosk, silent updates)

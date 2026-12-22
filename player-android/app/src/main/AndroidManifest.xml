@@ -77,6 +77,20 @@
             android:name=".UpdateReceiver"
             android:exported="false" />
 
+        <!-- Optional remote lock: blocks the remote's app buttons (Netflix, Home…) while the player is on screen. -->
+        <service
+            android:name=".RemoteLock"
+            android:exported="false"
+            android:label="@string/remote_lock_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_lock" />
+        </service>
+
         <!-- Optional: "adb shell dpm set-device-owner com.signage.player/.AdminReceiver" for silent updates. -->
         <receiver
             android:name=".AdminReceiver"

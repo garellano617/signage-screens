@@ -83,7 +83,8 @@ class MainActivity : ComponentActivity() {
             if (isOnScreen || isFinishing || isDestroyed || !kioskEnabled() || SystemClock.elapsedRealtime() < Updater.askingUntil) return
             val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
             if (pm.isInteractive) runCatching {
-                startActivity(Intent(this@MainActivity, MainActivity::class.java)
+                // With the remote lock on, Android allows this even from the background (no "auto-start" needed).
+                (RemoteLock.service ?: this@MainActivity).startActivity(Intent(this@MainActivity, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
             // Some apps take a moment to open: keep trying for about half a minute.
@@ -118,7 +119,7 @@ class MainActivity : ComponentActivity() {
         pairing = findViewById(R.id.pairing)
         pairCode = findViewById(R.id.pairCode)
         pairHint = findViewById(R.id.pairHint)
-        setup = findViewById(R.id.setup)
+        setup = findViewById(R.id.setup); RemoteLock.setupOpen = setup.visibility == View.VISIBLE
         statusText = findViewById(R.id.statusText)
         identifyText = findViewById(R.id.identifyText)
 
@@ -144,7 +145,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun start() {
-        setup.visibility = View.GONE
+        setup.visibility = View.GONE; RemoteLock.setupOpen = false
         api = Api(prefs.serverUrl) { prefs.token }
         if (!::engine.isInitialized) {
             engine = PlaybackEngine(this, stage, cache, lifecycleScope, { api.resolve(it) }, { lastNetError.isEmpty() && isNetworkUp() }) { item -> widgetData(item) }
@@ -180,7 +181,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSetup() {
-        setup.visibility = View.VISIBLE
+        setup.visibility = View.VISIBLE; RemoteLock.setupOpen = true
         pairing.visibility = View.GONE
         val input = findViewById<EditText>(R.id.serverInput)
         val error = findViewById<TextView>(R.id.setupError)
@@ -412,6 +413,8 @@ class MainActivity : ComponentActivity() {
             .put("resolution", "${dm.widthPixels}x${dm.heightPixels}")
             .put("quality", caps?.describe().orEmpty())
             .put("deviceOwner", DeviceOwner.describe(this, prefs.ownerKiosk))
+            .put("remoteLock", if (BuildConfig.AMAZON) "" else if (RemoteLock.service != null) "on" else "off")
+            .put("kiosk", if (kioskEnabled()) "on" else "off")
             .put("lanIp", lanIp())
             .put("timeZone", java.util.TimeZone.getDefault().let { tz -> tz.id + " (UTC" + (if (tz.getOffset(System.currentTimeMillis()) >= 0) "+" else "-") +
                 java.lang.String.format(java.util.Locale.US, "%02d:%02d", Math.abs(tz.getOffset(System.currentTimeMillis())) / 3_600_000, Math.abs(tz.getOffset(System.currentTimeMillis())) / 60_000 % 60) + ")" })
@@ -592,6 +595,14 @@ class MainActivity : ComponentActivity() {
                 Unit
             }
         }
+        if (!BuildConfig.AMAZON && !RemoteLock.isOn(this)) {
+            options += getString(R.string.menu_remote_lock) to {
+                leavingOnPurpose()
+                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                Toast.makeText(this, R.string.remote_lock_how, Toast.LENGTH_LONG).show()
+                Unit
+            }
+        }
         options += getString(R.string.menu_exit) to { finishAffinity(); exitProcess(0) }
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.menu_title, BuildConfig.VERSION_NAME, prefs.deviceId.takeLast(8)))
@@ -630,6 +641,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isOnScreen = true
+        RemoteLock.playerOnScreen = true
         ui.removeCallbacks(comeBack)
         // Device owner: home screen, locked kiosk, screen always on (see DeviceOwner).
         if (::prefs.isInitialized && !BuildConfig.AMAZON) DeviceOwner.apply(this, prefs.ownerKiosk)
@@ -639,6 +651,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         isOnScreen = false
+        RemoteLock.playerOnScreen = false
         if (!BuildConfig.AMAZON && ::prefs.isInitialized && !isFinishing && !isChangingConfigurations &&
             SystemClock.elapsedRealtime() > leftOnPurposeUntil && SystemClock.elapsedRealtime() > Updater.askingUntil && kioskEnabled()) {
             comeBackTries = 0

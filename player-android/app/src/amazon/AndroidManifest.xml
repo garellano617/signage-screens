@@ -11,5 +11,6 @@
         <activity-alias android:name=".HomeAlias" tools:node="remove" />
         <receiver android:name=".UpdateReceiver" tools:node="remove" />
         <receiver android:name=".AdminReceiver" tools:node="remove" />
+        <service android:name=".RemoteLock" tools:node="remove" />
     </application>
 </manifest>
