@@ -144,6 +144,17 @@ test("full flow: login, media, playlist, pairing, player config, commands", asyn
   // Settings and bulk assign.
   assert.equal((await call("PATCH", "/api/screens/" + sid, { orientation: 45 })).status, 400);
   assert.equal((await call("PATCH", "/api/screens/" + sid, { orientation: 90, volume: 40 })).body.orientation, 90);
+  // Newer apps report remote lock, coming back, kiosk and the time zone result; the screen page gets them.
+  await call("POST", "/api/player/heartbeat", { remoteLock: "on", comeBack: "remote lock", kiosk: "on", timeZoneSet: "ok" }, auth2);
+  const st2 = (await call("GET", "/api/screens/" + sid)).body.status;
+  assert.deepEqual([st2.remoteLock, st2.comeBack, st2.kiosk, st2.timeZoneSet], ["on", "remote lock", "on", "ok"]);
+  // Time zone for the TV: a real zone is saved and sent to the player; nonsense is refused; empty clears it.
+  assert.equal((await call("PATCH", "/api/screens/" + sid, { timeZone: "Mars/Olympus" })).status, 400);
+  assert.equal((await call("PATCH", "/api/screens/" + sid, { timeZone: "America/New_York" })).body.timeZone, "America/New_York");
+  assert.equal((await call("GET", "/api/player/config", undefined, auth2)).body.screen.timeZone, "America/New_York");
+  assert.equal((await call("PATCH", "/api/screens/" + sid, { name: "Renamed" })).body.timeZone, "America/New_York", "other changes keep it");
+  assert.equal((await call("PATCH", "/api/screens/" + sid, { timeZone: "" })).body.timeZone, "");
+  assert.equal((await call("GET", "/api/player/config", undefined, auth2)).body.screen.timeZone, undefined);
   assert.equal((await call("POST", "/api/screens/bulk-assign", { screenIds: [sid], playlistId: dup.body.id })).status, 200);
   assert.equal((await call("GET", "/api/screens/" + sid)).body.playlistId, dup.body.id);
 

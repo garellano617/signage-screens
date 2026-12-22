@@ -26,7 +26,8 @@ data class Playlist(val id: Long, val name: String, val items: List<Item>)
 /** start / end are minutes after midnight. days: bit 0 = Monday … bit 6 = Sunday. */
 data class Slot(val days: Int, val start: Int, val end: Int, val playlist: Playlist)
 
-data class ScreenInfo(val name: String, val orientation: Int, val volume: Int)
+/** timeZone: set in the portal for this TV (IANA name, e.g. America/New_York); empty = the TV's own setting. */
+data class ScreenInfo(val name: String, val orientation: Int, val volume: Int, val timeZone: String = "")
 
 /**
  * This screen's place in a video wall: a grid of cols × rows screens showing one big picture.
@@ -56,7 +57,7 @@ data class Config(
         fun parse(json: String): Config {
             val o = JSONObject(json)
             val screen = o.optJSONObject("screen")?.let {
-                ScreenInfo(it.str("name"), it.optInt("orientation", 0), it.optInt("volume", 100))
+                ScreenInfo(it.str("name"), it.optInt("orientation", 0), it.optInt("volume", 100), it.optString("timeZone", ""))
             }
             val slots = mutableListOf<Slot>()
             o.optJSONArray("schedules")?.forEachObject { s ->

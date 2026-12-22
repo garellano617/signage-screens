@@ -1091,6 +1091,41 @@ function ownerCell(s) {
     h("div", { class: "small muted" }, "Lets you restart the TV from here and keeps it locked to the sign. Run the tool on a computer on the same Wi-Fi as the TV. Steps: Help → Device owner."));
 }
 
+// ---------- the TV's time zone (set from here on device-owner TVs) ----------
+const TZ_COMMON = [["America/New_York", "Eastern (New York, Miami)"], ["America/Chicago", "Central (Chicago, Dallas)"], ["America/Denver", "Mountain (Denver)"],
+  ["America/Phoenix", "Arizona (no daylight saving)"], ["America/Los_Angeles", "Pacific (Los Angeles)"], ["America/Anchorage", "Alaska"], ["Pacific/Honolulu", "Hawaii"],
+  ["America/Puerto_Rico", "Puerto Rico"], ["America/Mexico_City", "Mexico City"], ["America/Sao_Paulo", "Brasília (São Paulo)"], ["America/Bogota", "Bogotá"], ["Europe/Madrid", "Madrid"]];
+function tzCell(s) {
+  const st = s.status || {};
+  const now = st.timeZone ? st.timeZone + (st.deviceTime ? " · it was " + st.deviceTime + " on the TV at its last check-in" : "") : "—";
+  const owner = /^yes/.test(st.deviceOwner || "");
+  let note = null;
+  if (s.timeZone) {
+    const r = st.timeZoneSet;
+    note = r === "ok" ? "Set from here: " + s.timeZone + " ✓"
+      : r === "needs device owner" ? "Chosen here: " + s.timeZone + ". This TV can only change its clock when it's a device owner (see Device owner). Until then, change it on the TV: Settings → System → Date & time."
+      : r ? "Chosen here: " + s.timeZone + ". The TV couldn't change it: " + r + "."
+      : "Chosen here: " + s.timeZone + ". The TV changes it after it gets the newest app.";
+  }
+  return h("span", {}, now, " ", s.planned ? null : h("button", { type: "button", class: "small", onclick: () => tzDialog(s) }, "Change"),
+    note ? h("div", { class: "small muted" }, note) : !owner && st.deviceOwner ? h("div", { class: "small muted" }, "Changing it from here needs device owner.") : null);
+}
+async function tzDialog(s) {
+  const cur = s.timeZone || "";
+  let all = []; try { all = Intl.supportedValuesOf("timeZone"); } catch (_) {}
+  const common = new Set(TZ_COMMON.map(x => x[0]));
+  const opt = (v, label) => h("option", { value: v, selected: v === cur }, label);
+  const sel = h("select", { name: "tz" },
+    opt("", "Use the TV's own setting"),
+    h("optgroup", { label: "Common" }, TZ_COMMON.map(([v, l]) => opt(v, l + " · " + v))),
+    all.length ? h("optgroup", { label: "All time zones" }, all.filter(z => !common.has(z)).map(z => opt(z, z.replace(/_/g, " ")))) : null);
+  const r = await dialog("Time zone for " + s.name, h("div", {},
+    h("p", { class: "small muted" }, "The TV sets its clock to this time zone (for the clock on the design, schedules and holiday pictures). It works on TVs that are a device owner; it takes effect within a minute."),
+    field("Time zone", sel)),
+  { submit: "Save", onSubmit: f => api("PATCH", "/screens/" + s.id, { timeZone: f.get("tz") }) });
+  if (r) { toast("Saved. The TV changes its clock within a minute."); route(); }
+}
+
 /** Staff admins: give this screen (and its TV) to another client. */
 async function moveScreenDialog(s) {
   const others = (state.customers || []).filter(c => c.id !== s.customerId);
@@ -1113,7 +1148,7 @@ function deviceRows(s) {
   const st = s.status || {};
   return [
     ["Status", statusPill(s)], ["Last seen", ago(s.lastSeen)], 
-    ["Device", s.model || "—"], ["Android", st.androidVersion || "—"], ["App version", s.appVersion || "—"], ["Picture quality", st.quality || "—"], ["Device owner", ownerCell(s)], ...(st.comeBack ? [["Back to the sign after another app opens", st.comeBack === "off" ? h("span", {}, "No: Android doesn't allow it yet", h("div", { class: "small muted" }, "Turn on the remote lock: on the TV hold Back for 3 seconds → Block the remote's app buttons.")) : "Yes (" + (st.comeBack === "remote lock" ? "remote lock" : "auto-start") + ")"]] : []), ...(st.remoteLock ? [["Remote lock", st.remoteLock === "on" ? "On: the remote's app buttons (Netflix, Home…) are blocked" : h("span", {}, "Off", h("div", { class: "small muted" }, "To block the remote's app buttons (Netflix, Home…): on the TV hold Back for 3 seconds → Block the remote's app buttons."))]] : []), ["Time zone (clock)", st.timeZone ? st.timeZone + (st.deviceTime ? " · it was " + st.deviceTime + " on the TV at its last check-in" : "") : "—"], ["Resolution", st.resolution || "—"],
+    ["Device", s.model || "—"], ["Android", st.androidVersion || "—"], ["App version", s.appVersion || "—"], ["Picture quality", st.quality || "—"], ["Device owner", ownerCell(s)], ...(st.comeBack ? [["Back to the sign after another app opens", st.comeBack === "off" ? h("span", {}, "No: Android doesn't allow it yet", h("div", { class: "small muted" }, "Turn on the remote lock: on the TV hold Back for 3 seconds → Block the remote's app buttons.")) : "Yes (" + (st.comeBack === "remote lock" ? "remote lock" : "auto-start") + ")"]] : []), ...(st.remoteLock ? [["Remote lock", st.remoteLock === "on" ? "On: the remote's app buttons (Netflix, Home…) are blocked" : h("span", {}, "Off", h("div", { class: "small muted" }, "To block the remote's app buttons (Netflix, Home…): on the TV hold Back for 3 seconds → Block the remote's app buttons."))]] : []), ["Time zone (clock)", tzCell(s)], ["Resolution", st.resolution || "—"],
     ["Address on its network", st.lanIp || "—"], ["Internet address", s.ip || "—"], ["Offline cache", st.cacheBytes ? bytes(st.cacheBytes) : "—"], ["Free storage", st.freeBytes ? bytes(st.freeBytes) : "—"],
     ["Uptime", st.uptimeSec ? dur(Math.round(st.uptimeSec)) : "—"], ["App updates", st.update || "—"], ["Last error", st.error || "—"]
   ].flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]);

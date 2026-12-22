@@ -31,6 +31,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("pendingPlays", v).apply()
 
     /** Fingerprint of an app update that failed to install, so it isn't tried again. */
+    /** The TV's time zone was set from the portal (so clearing it there turns automatic time zone back on). */
+    var tzFromPortal: Boolean
+        get() = sp.getBoolean("tzFromPortal", false)
+        set(v) = sp.edit().putBoolean("tzFromPortal", v).apply()
+
     var failedUpdate: String?
         get() = sp.getString("failedUpdate", null)
         set(v) = sp.edit().putString("failedUpdate", v).apply()

@@ -34,7 +34,7 @@ This portal runs digital signage: TVs in businesses (restaurants, shops, offices
 
 ## Widgets (Content → Widgets)
 
-Clock (digital or analog, 12/24 hours, date; it shows the time of the TV box itself, in the box's time zone, so set the time zone on the box if it's wrong: the screen's page shows it under "Time zone (clock)"), weather (no account needed), news feed (RSS), QR code, countdown, and message. Each widget has colors to pick, and a **Background see-through** slider (0% = solid background, 100% = no background: only the clock, weather or text shows, over the design or video). Put a widget on a design from the designer's **Widgets** tab.
+Clock (digital or analog, 12/24 hours, date; it shows the time of the TV box itself, in the box's time zone, so set the time zone if it's wrong: on the screen's page, next to "Time zone (clock)", tap **Change** and pick one. TVs that are a device owner change their clock within a minute; on other TVs set it on the TV: Settings → System → Date & time), weather (no account needed), news feed (RSS), QR code, countdown, and message. Each widget has colors to pick, and a **Background see-through** slider (0% = solid background, 100% = no background: only the clock, weather or text shows, over the design or video). Put a widget on a design from the designer's **Widgets** tab.
 
 ## Screens
 
@@ -153,6 +153,7 @@ Make the player the TV's **device owner** once, and the TV becomes a dedicated s
 - the player is the TV's home screen and opens by itself when the TV powers on;
 - it's **locked**: Home, Back and the remote's app buttons (Netflix, YouTube, Prime Video…) can't leave it (staff: hold Back for 3 seconds for the player menu → Turn off kiosk mode);
 - app updates install with no prompt; the screen stays on and there's no lock screen;
+- its **time zone** can be changed from the screen's page (**Change** next to Time zone);
 - the screen's page gets **Restart TV** and **Remove device owner** buttons, and Device shows **Device owner: Yes**.
 
 **Easiest way (Windows computer):** on the screen's page, next to **Device owner: No**, tap **Set it up (Windows tool)**. Run the downloaded file on a computer on the same Wi-Fi as the TV (Windows may ask "Do you want to run this file?": choose Run / More info → Run anyway). It downloads Google's Android tools the first time, asks for the TV's address (already filled in), and tells you if it worked or what to fix. Before running it, do steps 1 and 2 below on the TV.

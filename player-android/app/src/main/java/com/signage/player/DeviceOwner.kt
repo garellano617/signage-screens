@@ -28,6 +28,15 @@ object DeviceOwner {
     private fun admin(ctx: Context) = ComponentName(ctx, AdminReceiver::class.java)
     private fun home(ctx: Context) = ComponentName(ctx, ctx.packageName + ".HomeAlias")
 
+    /** Android's app installer ("Install this update?"), allowed to show inside the locked kiosk. */
+    private fun installerPackages(ctx: Context): List<String> {
+        val found = runCatching {
+            val i = Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse("content://x/a.apk"), "application/vnd.android.package-archive")
+            @Suppress("DEPRECATION") ctx.packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName }
+        }.getOrDefault(emptyList())
+        return found + listOf("com.android.packageinstaller", "com.google.android.packageinstaller")
+    }
+
     fun isOwner(ctx: Context): Boolean = runCatching { dpm(ctx).isDeviceOwnerApp(ctx.packageName) }.getOrDefault(false)
 
     /** For the portal's device details. */
@@ -42,7 +51,8 @@ object DeviceOwner {
         if (!isOwner(a)) return
         val d = dpm(a)
         val adm = admin(a)
-        runCatching { d.setLockTaskPackages(adm, arrayOf(a.packageName)) }.onFailure { Log.w(TAG, "lock task packages", it) }
+        runCatching { d.setLockTaskPackages(adm, (listOf(a.packageName) + installerPackages(a)).distinct().toTypedArray()) }
+            .onFailure { Log.w(TAG, "lock task packages", it) }
         if (Build.VERSION.SDK_INT >= 23) {
             runCatching { d.setKeyguardDisabled(adm, true) }
             runCatching { d.setStatusBarDisabled(adm, kiosk) }
@@ -59,6 +69,36 @@ object DeviceOwner {
             runCatching { d.clearPackagePersistentPreferredActivities(adm, a.packageName) }
             a.packageManager.setComponentEnabledSetting(home(a), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
         }
+    }
+
+    /** Last time zone change from the portal, for the screen page ("" = none asked). */
+    @Volatile var timeZoneResult = ""
+
+    /**
+     * Sets the TV's time zone to the one chosen in the portal (device owner, Android 9+). Automatic time zone
+     * is turned off for it (automatic time stays on); clearing the choice in the portal turns it back on.
+     */
+    fun applyTimeZone(ctx: Context, zone: String, prefs: Prefs) {
+        val now = java.util.TimeZone.getDefault().id
+        if (zone.isEmpty()) {
+            if (prefs.tzFromPortal && isOwner(ctx)) {
+                runCatching { if (Build.VERSION.SDK_INT >= 30) dpm(ctx).setAutoTimeZoneEnabled(admin(ctx), true)
+                    else dpm(ctx).setGlobalSetting(admin(ctx), Settings.Global.AUTO_TIME_ZONE, "1") }
+                prefs.tzFromPortal = false
+            }
+            timeZoneResult = ""
+            return
+        }
+        if (zone == now) { timeZoneResult = "ok"; return }
+        if (!isOwner(ctx)) { timeZoneResult = "needs device owner"; return }
+        if (Build.VERSION.SDK_INT < 28) { timeZoneResult = "Android too old (needs 9+)"; return }
+        if (zone !in java.util.TimeZone.getAvailableIDs()) { timeZoneResult = "this TV doesn't know $zone"; return }
+        val d = dpm(ctx); val adm = admin(ctx)
+        runCatching { if (Build.VERSION.SDK_INT >= 30) d.setAutoTimeZoneEnabled(adm, false)
+            else d.setGlobalSetting(adm, Settings.Global.AUTO_TIME_ZONE, "0") }.onFailure { Log.w(TAG, "auto time zone", it) }
+        val ok = runCatching { d.setTimeZone(adm, zone) }.onFailure { Log.w(TAG, "time zone", it) }.getOrDefault(false)
+        if (ok) prefs.tzFromPortal = true
+        timeZoneResult = if (ok) "ok" else "the TV refused it"
     }
 
     /** Restarts the TV (portal command). False when not device owner or Android is too old. */

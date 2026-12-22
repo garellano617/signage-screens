@@ -241,7 +241,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS password_resets (
 
 // Screen map: where each screen is.
 // planned = 1: set up in the portal before a TV is connected (no device yet).
-for (const [col, type] of [["lat", "REAL"], ["lng", "REAL"], ["address", "TEXT"], ["last_minute", "INTEGER"], ["planned", "INTEGER NOT NULL DEFAULT 0"]])
+// time_zone: chosen in the portal for this TV (IANA name); empty = the TV's own setting.
+for (const [col, type] of [["lat", "REAL"], ["lng", "REAL"], ["address", "TEXT"], ["last_minute", "INTEGER"], ["planned", "INTEGER NOT NULL DEFAULT 0"], ["time_zone", "TEXT NOT NULL DEFAULT ''"]])
   if (!hasColumn("screens", col)) db.exec(`ALTER TABLE screens ADD COLUMN ${col} ${type}`);
 
 // AI designer requests per client per day (YYYY-MM-DD), for the daily limit.

@@ -363,6 +363,7 @@ class MainActivity : ComponentActivity() {
             engine.wall = c.wall
             engine.restart()
         }
+        if (!BuildConfig.AMAZON) DeviceOwner.applyTimeZone(this, s?.timeZone.orEmpty(), prefs)
         applyOrientation(s?.orientation ?: 0)
         overlay.nativeVideo = caps?.nativeVideo == true && (s?.orientation ?: 0) == 0
         videoRegion = c.videoRegion
@@ -436,6 +437,7 @@ class MainActivity : ComponentActivity() {
             .put("deviceOwner", DeviceOwner.describe(this, prefs.ownerKiosk))
             .put("remoteLock", if (BuildConfig.AMAZON) "" else if (RemoteLock.service != null) "on" else "off")
             .put("kiosk", if (kioskEnabled()) "on" else "off")
+            .put("timeZoneSet", DeviceOwner.timeZoneResult)
             .put("comeBack", if (BuildConfig.AMAZON) "" else if (RemoteLock.service != null) "remote lock" else
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(this)) "auto-start" else "off")
             .put("lanIp", lanIp())

@@ -152,7 +152,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.status = "Updated, restarting…"
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.status = "Update cancelled on the TV. Asking again in 30 minutes."
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.status = "Update cancelled on the TV" + (if (msg.isNotEmpty()) " ($msg)" else "") + ". Asking again in 30 minutes."
             else -> {
                 // Wrong signing key, older version, damaged file…: don't try this same file again.
                 if (sha != null) Prefs(ctx).failedUpdate = sha

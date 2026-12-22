@@ -458,7 +458,7 @@ function screenSummary(s) {
     status,
     screenshot: s.screenshot_file ? "/screenshots/" + s.screenshot_file : null, screenshotAt: s.screenshot_at,
     scheduleCount: s.schedule_count || 0,
-    lat: s.lat, lng: s.lng, address: s.address || "",
+    lat: s.lat, lng: s.lng, address: s.address || "", timeZone: s.time_zone || "",
     channelId: s.channel_id || null, channelName: s.channel_name || null,
     wallId: s.wall_id || null, wallName: s.wall_name || null, wallCol: s.wall_col, wallRow: s.wall_row,
     // Which design layers are on (for the Design page).
@@ -794,9 +794,14 @@ router.patch("/screens/:id", (req, res) => {
     }
   }
   if (b.address !== undefined) address = str(b.address, 300, "Address");
+  let timeZone = s.time_zone || "";
+  if (b.timeZone !== undefined) {
+    timeZone = String(b.timeZone || "").trim().slice(0, 64);
+    if (timeZone) { try { new Intl.DateTimeFormat("en-US", { timeZone }); } catch (_) { throw bad("That time zone isn't valid."); } }
+  }
   const channelId = b.channelId !== undefined ? checkChannel(b.channelId, s.customer_id) : s.channel_id;
-  run("UPDATE screens SET name=?, location=?, notes=?, playlist_id=?, orientation=?, volume=?, lat=?, lng=?, address=?, channel_id=? WHERE id=?",
-    f.name, f.location, f.notes, f.playlist_id, f.orientation, f.volume, lat, lng, address, channelId, s.id);
+  run("UPDATE screens SET name=?, location=?, notes=?, playlist_id=?, orientation=?, volume=?, lat=?, lng=?, address=?, channel_id=?, time_zone=? WHERE id=?",
+    f.name, f.location, f.notes, f.playlist_id, f.orientation, f.volume, lat, lng, address, channelId, timeZone, s.id);
   res.json(screenSummary(loadScreen(req, s.id)));
 });
 

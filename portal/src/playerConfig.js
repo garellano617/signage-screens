@@ -7,8 +7,8 @@ const trial = require("./trial");
 
 /** Today's date on this TV: its own time zone (from its check-ins), or BUSINESS_TZ, or US Eastern. */
 function screenToday(screen) {
-  let zone = "";
-  try { zone = String(JSON.parse(screen.status_json || "{}").timeZone || "").split(" (")[0]; } catch (_) {}
+  let zone = screen.time_zone || "";
+  if (!zone) try { zone = String(JSON.parse(screen.status_json || "{}").timeZone || "").split(" (")[0]; } catch (_) {}
   return Holidays.today(zone, process.env.BUSINESS_TZ || "America/New_York");
 }
 /** The saved design as it shows today (a holiday background swapped in while one is on). */
@@ -30,6 +30,8 @@ const widgetMedia = id => get("SELECT id, name, widget_json FROM media WHERE id 
 const videoMedia = id => get("SELECT id, file, sha256, size, name FROM media WHERE id = ? AND kind = 'video'", id);
 
 const ONLINE_WINDOW_MS = 90e3;
+/** The time zone chosen in the portal for this TV (the TV sets its clock to it when it's a device owner). */
+const tzOf = screen => (screen.time_zone ? { timeZone: screen.time_zone } : {});
 
 const isOnline = screen => !!screen.last_seen && now() - screen.last_seen < ONLINE_WINDOW_MS;
 
@@ -112,7 +114,7 @@ function buildConfig(screen) {
   // Free trial over and not paying yet: only the "trial ended" message.
   const owner = screen.customer_id ? get("SELECT self_signup, trial_ends, screen_limit FROM customers WHERE id = ?", screen.customer_id) : null;
   if (trial.trialState(owner) === "over") {
-    const cfg = { paired: true, screen: { id: screen.id, name: screen.name, orientation: screen.orientation, volume: 0 },
+    const cfg = { paired: true, screen: { id: screen.id, name: screen.name, orientation: screen.orientation, volume: 0, ...tzOf(screen) },
       defaultPlaylist: null, schedules: [], layers: trialOverLayers(), trialOver: true };
     cfg.version = crypto.createHash("sha1").update(JSON.stringify(cfg)).digest("hex");
     return cfg;
@@ -126,7 +128,7 @@ function buildConfig(screen) {
     const cfg = {
       paired: true,
       // Sound comes from the top-left screen only, so the screens don't echo.
-      screen: { id: screen.id, name: screen.name, orientation: 0, volume: first ? screen.volume : 0 },
+      screen: { id: screen.id, name: screen.name, orientation: 0, volume: first ? screen.volume : 0, ...tzOf(screen) },
       defaultPlaylist: playlistForPlayer(wall.playlist_id),
       schedules: [],
       layers: wallLayers(wall, screen),
@@ -139,7 +141,7 @@ function buildConfig(screen) {
   const channel = screen.channel_id ? get("SELECT playlist_id, layers_json FROM channels WHERE id = ?", screen.channel_id) : null;
   const cfg = {
     paired: true,
-    screen: { id: screen.id, name: screen.name, orientation: screen.orientation, volume: screen.volume },
+    screen: { id: screen.id, name: screen.name, orientation: screen.orientation, volume: screen.volume, ...tzOf(screen) },
     defaultPlaylist: null,
     schedules,
     layers: withFonts(muteIfSilent(designOnly(withImages(designToday(channel ? channel.layers_json : screen.layers_json, screen), imageMedia, widgetMedia, videoMedia)), screen), fontFor(screen.customer_id))
