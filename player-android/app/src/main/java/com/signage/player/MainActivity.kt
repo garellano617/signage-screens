@@ -80,15 +80,15 @@ class MainActivity : ComponentActivity() {
     private var comeBackTries = 0
     private val comeBack = object : Runnable {
         override fun run() {
-            if (isOnScreen || isFinishing || isDestroyed || !kioskEnabled() || SystemClock.elapsedRealtime() < Updater.askingUntil) return
+            if (isOnScreen || isFinishing || isDestroyed || !RemoteLock.wantFront || SystemClock.elapsedRealtime() < Updater.askingUntil) return
             val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
             if (pm.isInteractive) runCatching {
                 // With the remote lock on, Android allows this even from the background (no "auto-start" needed).
                 (RemoteLock.service ?: this@MainActivity).startActivity(Intent(this@MainActivity, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
-            // Some apps take a moment to open: keep trying for about half a minute.
-            if (++comeBackTries < 15) ui.postDelayed(this, 2_000)
+            // Keep trying while the sign is behind another app (every 2 s for the first half minute, then every 10 s).
+            ui.postDelayed(this, if (++comeBackTries < 15) 2_000 else 10_000)
         }
     }
     // Something covering the player (the voice assistant from the remote's microphone button, a pop-up):
@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     /** Staff opened Android settings from the player menu: don't pull the player back for a while. */
-    private fun leavingOnPurpose() { leftOnPurposeUntil = SystemClock.elapsedRealtime() + 3 * 60_000 }
+    private fun leavingOnPurpose() { leftOnPurposeUntil = SystemClock.elapsedRealtime() + 3 * 60_000; RemoteLock.wantFront = false }
     /** Proof of play waiting to be sent with the next check-in. */
     private val plays = ArrayDeque<JSONObject>()
 
@@ -436,6 +436,8 @@ class MainActivity : ComponentActivity() {
             .put("deviceOwner", DeviceOwner.describe(this, prefs.ownerKiosk))
             .put("remoteLock", if (BuildConfig.AMAZON) "" else if (RemoteLock.service != null) "on" else "off")
             .put("kiosk", if (kioskEnabled()) "on" else "off")
+            .put("comeBack", if (BuildConfig.AMAZON) "" else if (RemoteLock.service != null) "remote lock" else
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(this)) "auto-start" else "off")
             .put("lanIp", lanIp())
             .put("timeZone", java.util.TimeZone.getDefault().let { tz -> tz.id + " (UTC" + (if (tz.getOffset(System.currentTimeMillis()) >= 0) "+" else "-") +
                 java.lang.String.format(java.util.Locale.US, "%02d:%02d", Math.abs(tz.getOffset(System.currentTimeMillis())) / 3_600_000, Math.abs(tz.getOffset(System.currentTimeMillis())) / 60_000 % 60) + ")" })
@@ -667,6 +669,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isOnScreen = true
         RemoteLock.playerOnScreen = true
+        RemoteLock.wantFront = false
         ui.removeCallbacks(comeBack)
         if (hasWindowFocus()) ui.removeCallbacks(regainFocus)
         // Device owner: home screen, locked kiosk, screen always on (see DeviceOwner).
@@ -679,7 +682,10 @@ class MainActivity : ComponentActivity() {
         isOnScreen = false
         RemoteLock.playerOnScreen = false
         if (!BuildConfig.AMAZON && ::prefs.isInitialized && !isFinishing && !isChangingConfigurations &&
-            SystemClock.elapsedRealtime() > leftOnPurposeUntil && SystemClock.elapsedRealtime() > Updater.askingUntil && kioskEnabled()) {
+            SystemClock.elapsedRealtime() > leftOnPurposeUntil && SystemClock.elapsedRealtime() > Updater.askingUntil &&
+            !(::setup.isInitialized && setup.visibility == View.VISIBLE)) {
+            // The sign was covered by another app (YouTube, Netflix, Home…) without Back ×3 / Exit: bring it back.
+            RemoteLock.wantFront = true
             comeBackTries = 0
             ui.removeCallbacks(comeBack)
             ui.postDelayed(comeBack, 1_500)

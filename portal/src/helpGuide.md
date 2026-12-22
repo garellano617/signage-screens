@@ -143,7 +143,9 @@ Shows each client's plan, monthly amount and paid / overdue status from the bill
 
 **Remote lock (blocks Netflix, YouTube, Home and other app buttons):** on the TV, hold **Back** for 3 seconds → **Block the remote's app buttons**. In the TV's Accessibility settings that open, pick **Premier Signage remote lock** and turn it on (if it's greyed out: Settings → Apps → Premier Signage → ⋮ → **Allow restricted settings**, then try again). While the sign plays, the app buttons do nothing; volume and power still work, and Back 3 times still exits. The screen's page shows **Remote lock: On**. A few TVs send some buttons straight to the TV's own system; for those, kiosk mode brings the player back. If the remote's **microphone** button opens the voice assistant on top of the sign, the player closes it and takes the screen back after about 3 seconds.
 
-**Kiosk mode without device owner** (player menu → Kiosk mode): the player is the home screen. If an app button on the remote (Netflix, YouTube, Home…) opens another app, the player comes back by itself within a few seconds. For that, also choose **Allow auto-start** in the player menu. The other app may show for a moment; to stop those buttons completely, use device owner (below). The player leaves Android's update and settings screens alone.
+**Back to the sign:** if another app opens over the sign (YouTube, Netflix, Home…) without someone leaving with Back ×3 or Exit, the player comes back by itself within a few seconds, kiosk mode or not. Android only allows this when the **remote lock** (above) is on, or **Allow auto-start** on boxes that offer it. The screen's page shows **Back to the sign after another app opens: Yes / No**.
+
+**Kiosk mode without device owner** (player menu → Kiosk mode): the player is the home screen, so it also opens when the TV turns on. The other app may show for a moment; to stop those buttons completely, use device owner (below). The player leaves Android's update and settings screens alone.
 
 ### Device owner (optional: locked kiosk, silent updates)
 

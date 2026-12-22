@@ -20,7 +20,20 @@ class RemoteLock : AccessibilityService() {
     override fun onServiceConnected() { service = this }
     override fun onUnbind(intent: android.content.Intent?): Boolean { if (service === this) service = null; return super.onUnbind(intent) }
     override fun onDestroy() { if (service === this) service = null; super.onDestroy() }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    private var lastLaunch = 0L
+    /** Another app came to the front while the sign should be showing: bring the sign back right away. */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (BuildConfig.AMAZON || event == null || !wantFront || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || pkg == "com.android.systemui") return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < Updater.askingUntil || now - lastLaunch < 1_500) return
+        lastLaunch = now
+        runCatching {
+            startActivity(android.content.Intent(this, MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
+    }
     override fun onInterrupt() {}
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
@@ -39,6 +52,8 @@ class RemoteLock : AccessibilityService() {
         /** Set by the player: it's in front (keys are blocked only then), and whether its setup screen is open. */
         @Volatile var playerOnScreen = false
         @Volatile var setupOpen = false
+        /** The sign was covered by another app (not left with Back ×3, Exit or menu settings): bring it back. */
+        @Volatile var wantFront = false
 
         /** Switched on in Settings (the service may take a moment to connect after that). */
         fun isOn(ctx: Context): Boolean = service != null || runCatching {
