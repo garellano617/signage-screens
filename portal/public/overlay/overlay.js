@@ -647,7 +647,20 @@
         });
       }
       timed.forEach(function (x) { var len = x.timed ? x.to - x.from : Infinity; x.dIn = Math.min(x.dIn, len / 2); x.dOut = Math.min(x.dOut, len / 2); });
-      var moving = timed.some(function (x) { return x.dIn || x.dOut; });
+      // The loop starting over: what fades out at the end of the timeline crossfades straight into what fades in at
+      // the start (shown a little before the end), instead of both going through black. If the end is a cut, the
+      // start is a cut too.
+      if (cycle) {
+        var ends = timed.filter(function (x) { return x.timed && x.to >= cycle - 0.05; });
+        var dEnd = 0; ends.forEach(function (x) { dEnd = Math.max(dEnd, x.dOut); });
+        if (ends.length) timed.forEach(function (y) {
+          if (!y.timed || y.from > 0.05 || !y.dIn) return;
+          if (ends.indexOf(y) >= 0) { y.dIn = 0; y.dOut = 0; return; } // the whole loop: just stays on
+          if (dEnd && y.inT !== "none") y.wrap = Math.min(dEnd, y.dIn);
+          y.dIn = 0;
+        });
+      }
+      var moving = timed.some(function (x) { return x.dIn || x.dOut || x.wrap; });
       if (timed.length && (cycle || moving)) {
         var clock = opts.time || function () { return Date.now() / 1000; };
         var started = clock();
@@ -657,7 +670,8 @@
           timed.forEach(function (x) {
             var vis = true, q = 1, kind = "none", out = false;
             var from = x.timed ? x.from : 0, to = x.timed ? x.to : (cycle || Infinity);
-            if (s < from || s >= to) vis = false;
+            if (x.wrap && s >= cycle - x.wrap) { q = (s - (cycle - x.wrap)) / x.wrap; kind = x.inT; }
+            else if (s < from || s >= to) vis = false;
             else {
               var a = x.dIn ? (s - from) / x.dIn : 1, z = x.dOut ? (to - s) / x.dOut : 1;
               if (a < 1 && a <= z) { q = a; kind = x.inT; } else if (z < 1) { q = z; kind = x.outT; out = true; }
