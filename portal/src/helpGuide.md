@@ -135,8 +135,8 @@ Shows each client's plan, monthly amount and paid / overdue status from the bill
 
 ## Download App (installing the player)
 
-- **Android TV, Google TV, Android boxes and tablets (Android 5.0 or newer):** one app works on all of them. Download the APK from the Download App page (or type the portal address followed by /download/PremierSignage.apk in the TV's browser or the Downloader app) and install it. Allow "install unknown apps" when asked.
-- **Amazon Fire TV Stick:** install the free **Downloader** app from the Amazon app store; Settings → My Fire TV → Developer options → Install unknown apps → turn on Downloader (no Developer options? Settings → My Fire TV → About → click the device name 7 times); in Downloader type the portal address followed by /download/PremierSignage.apk and install.
+- **Android TV, Google TV, Android boxes and tablets (Android 5.0 or newer):** one app works on all of them. Download the APK from the Download App page (or type **signage.precom.net/apk** in the TV's browser or the Downloader app; a phone or iPhone can't install it on the TV) and install it. Allow "install unknown apps" when asked.
+- **Amazon Fire TV Stick:** install the free **Downloader** app from the Amazon app store; Settings → My Fire TV → Developer options → Install unknown apps → turn on Downloader (no Developer options? Settings → My Fire TV → About → click the device name 7 times); in Downloader type **signage.precom.net/apk** and install.
 - **Updates** reach the TVs on their own; on most boxes someone presses **Install** with the remote once per update (none with device owner, below).
 - Staff see **App problems reported by TVs** on this page when a player app crashes.
 - Not supported: Samsung (Tizen) and LG (webOS) smart TVs' own systems, Roku, Apple TV. Use an Android TV box or Fire TV Stick plugged into those TVs.

@@ -84,6 +84,9 @@ function createApp() {
     res.download(a.path, "PremierSignage.apk");
   });
 
+  // Short address to type on a TV's remote (Downloader app or browser): signage.precom.net/apk
+  app.get(["/apk", "/APK", "/tv"], (req, res) => res.redirect(302, "/download/PremierSignage.apk"));
+
   // Windows helper that makes the player the TV's device owner (adb). ?ip= pre-fills the TV's local address.
   app.get("/download/make-device-owner.cmd", (req, res) => {
     const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(String(req.query.ip || "")) ? String(req.query.ip) : "";

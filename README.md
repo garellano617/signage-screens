@@ -134,7 +134,7 @@ TVs keep their app up to date on their own (app 1.2 and later). Each check-in, t
 
 ## Set up a TV
 
-1. Install the APK. You may need to allow installing from unknown sources.
+1. Install the APK. On the TV, type **signage.precom.net/apk** in its browser or the Downloader app (it redirects to `/download/PremierSignage.apk`). You may need to allow installing from unknown sources. A phone can't install it on the TV.
 2. Open **Premier Signage** and enter the portal address.
 3. The TV shows a 6-character code. In the portal, go to **Screens → Add screen** and enter it.
    - **Set up before the TV is installed:** in **Add screen**, choose **Set up now, connect the TV later**. Give the screen a name, then pick its playlist and schedule and design its layers. It shows **No TV yet** (not counted as offline). When the TV is installed, open the screen and click **Connect TV** (or pick it under **Connect it to** in **Add screen**) and type the TV's code. The TV plays the prepared design right away. Prepared screens count toward the client's screen limit.

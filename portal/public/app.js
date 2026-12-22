@@ -6169,7 +6169,8 @@ async function renderDownload(main) {
       h("div", { class: "card" }, h("h2", {}, "Player app (Android)"),
         apk.available
           ? h("div", {}, h("p", {}, h("a", { class: "btn primary", href: apk.url }, "⬇ Download player app"), " ", h("span", { class: "small muted" }, apk.file + " · " + bytes(apk.size))),
-            h("p", { class: "small muted" }, "On the TV or Android box, open this address in a browser to download it: ", h("span", { class: "mono" }, portalUrl + apk.url)))
+            h("p", { class: "small" }, "On a new TV or Android box, type this short address in its browser or the Downloader app: ", h("strong", { class: "mono" }, location.host + "/apk")),
+            h("p", { class: "small muted" }, "Phones and iPhones can't install it on a TV: it's installed on the TV itself, with its remote."))
           : h("p", { class: "muted" }, "No player app uploaded yet."),
         isAdmin() && isStaff() ? h("div", { style: "margin-top:.5rem" },
           h("p", { class: "small muted", style: "margin:0 0 .4rem" }, "New versions are built and published here automatically when the app changes, and every TV updates itself. Upload by hand only as a backup (for example a version built on your PC)."),
