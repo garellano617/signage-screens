@@ -19,6 +19,7 @@
     <string name="menu_server">Change portal address</string>
     <string name="menu_kiosk_on">Kiosk mode: use as home screen</string>
     <string name="menu_kiosk_off">Turn off kiosk mode</string>
+    <string name="kiosk_needs_autostart">Also choose \"Allow auto-start\" in this menu, so the player comes back by itself when another app opens.</string>
     <string name="menu_autostart">Allow auto-start (display over other apps)</string>
     <string name="menu_exit">Exit player</string>
     <string name="back_to_exit">Press Back %1$d more time(s) to exit · hold Back 3 seconds for the menu</string>

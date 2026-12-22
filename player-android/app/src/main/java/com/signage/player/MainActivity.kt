@@ -2,6 +2,7 @@ package com.signage.player
 
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -72,6 +73,25 @@ class MainActivity : ComponentActivity() {
     private val backPresses = ArrayDeque<Long>()
     private var backHeldMenu = false
     private var backToast: Toast? = null
+    // Kiosk without device owner: if another app takes the screen (a Netflix/YouTube/Home button), come back.
+    private val ui = Handler(Looper.getMainLooper())
+    private var isOnScreen = false
+    private var leftOnPurposeUntil = 0L
+    private var comeBackTries = 0
+    private val comeBack = object : Runnable {
+        override fun run() {
+            if (isOnScreen || isFinishing || isDestroyed || !kioskEnabled() || SystemClock.elapsedRealtime() < Updater.askingUntil) return
+            val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            if (pm.isInteractive) runCatching {
+                startActivity(Intent(this@MainActivity, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+            // Some apps take a moment to open: keep trying for about half a minute.
+            if (++comeBackTries < 15) ui.postDelayed(this, 2_000)
+        }
+    }
+    /** Staff opened Android settings from the player menu: don't pull the player back for a while. */
+    private fun leavingOnPurpose() { leftOnPurposeUntil = SystemClock.elapsedRealtime() + 3 * 60_000 }
     /** Proof of play waiting to be sent with the next check-in. */
     private val plays = ArrayDeque<JSONObject>()
 
@@ -565,6 +585,7 @@ class MainActivity : ComponentActivity() {
         if (!BuildConfig.AMAZON) options += getString(if (kioskEnabled()) R.string.menu_kiosk_off else R.string.menu_kiosk_on) to { toggleKiosk() }
         if (!BuildConfig.AMAZON && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             options += getString(R.string.menu_autostart) to {
+                leavingOnPurpose()
                 runCatching {
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 }
@@ -589,6 +610,9 @@ class MainActivity : ComponentActivity() {
             PackageManager.DONT_KILL_APP,
         )
         if (enable) {
+            leavingOnPurpose()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this))
+                Toast.makeText(this, R.string.kiosk_needs_autostart, Toast.LENGTH_LONG).show()
             // Ask Android to pick a home app; the user chooses Premier Signage and "Always".
             runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }.onFailure {
                 startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -605,9 +629,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isOnScreen = true
+        ui.removeCallbacks(comeBack)
         // Device owner: home screen, locked kiosk, screen always on (see DeviceOwner).
         if (::prefs.isInitialized && !BuildConfig.AMAZON) DeviceOwner.apply(this, prefs.ownerKiosk)
         wake.trySend(Unit)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        isOnScreen = false
+        if (!BuildConfig.AMAZON && ::prefs.isInitialized && !isFinishing && !isChangingConfigurations &&
+            SystemClock.elapsedRealtime() > leftOnPurposeUntil && SystemClock.elapsedRealtime() > Updater.askingUntil && kioskEnabled()) {
+            comeBackTries = 0
+            ui.removeCallbacks(comeBack)
+            ui.postDelayed(comeBack, 1_500)
+        }
     }
 
     override fun onPause() {
@@ -617,6 +654,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        ui.removeCallbacks(comeBack)
         if (::engine.isInitialized) engine.release()
         if (::overlay.isInitialized) overlay.hide()
         super.onDestroy()

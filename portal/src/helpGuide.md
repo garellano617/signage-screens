@@ -141,11 +141,13 @@ Shows each client's plan, monthly amount and paid / overdue status from the bill
 - Staff see **App problems reported by TVs** on this page when a player app crashes.
 - Not supported: Samsung (Tizen) and LG (webOS) smart TVs' own systems, Roku, Apple TV. Use an Android TV box or Fire TV Stick plugged into those TVs.
 
+**Kiosk mode without device owner** (player menu → Kiosk mode): the player is the home screen. If an app button on the remote (Netflix, YouTube, Home…) opens another app, the player comes back by itself within a few seconds. For that, also choose **Allow auto-start** in the player menu. The other app may show for a moment; to stop those buttons completely, use device owner (below). The player leaves Android's update and settings screens alone.
+
 ### Device owner (optional: locked kiosk, silent updates)
 
 Make the player the TV's **device owner** once, and the TV becomes a dedicated sign:
 - the player is the TV's home screen and opens by itself when the TV powers on;
-- it's **locked**: Home and Back on the remote can't leave it (staff: hold Back for 3 seconds for the player menu → Turn off kiosk mode);
+- it's **locked**: Home, Back and the remote's app buttons (Netflix, YouTube, Prime Video…) can't leave it (staff: hold Back for 3 seconds for the player menu → Turn off kiosk mode);
 - app updates install with no prompt; the screen stays on and there's no lock screen;
 - the screen's page gets **Restart TV** and **Remove device owner** buttons, and Device shows **Device owner: Yes**.
 

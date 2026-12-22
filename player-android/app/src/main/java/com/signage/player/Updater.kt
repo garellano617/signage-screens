@@ -32,6 +32,8 @@ object Updater {
     /** Shown in the portal under "App updates". */
     @Volatile var status = ""
     @Volatile private var busy = false
+    /** Android's "Install this update?" screen is up until then (elapsedRealtime): kiosk mode leaves it alone. */
+    @Volatile var askingUntil = 0L
     private var lastAttempt = 0L
     private var ownSha: String? = null
 
@@ -141,6 +143,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                Updater.askingUntil = android.os.SystemClock.elapsedRealtime() + 10 * 60_000
                 Updater.status = "Update ready: press Install on the TV (or set the player up as device owner for silent updates)."
                 try {
                     confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { ctx.startActivity(it) }
