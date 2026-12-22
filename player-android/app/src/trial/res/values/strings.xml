@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test edition (./gradlew assembleTrial): its own app next to the real one, so a TV can run both. -->
+<resources>
+    <string name="app_name">Premier Signage TEST</string>
+</resources>

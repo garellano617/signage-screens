@@ -75,6 +75,15 @@ android {
             // Its own release key, never the debug key (see amazonKeyProps).
             signingConfig = if (amazonKeyProps.isNotEmpty()) signingConfigs.getByName("amazon") else null
         }
+        // Test edition for trying changes before they go live (./gradlew assembleTrial -PsignageServerUrl=http://PC-address:3100).
+        // Its own app id and name ("Premier Signage TEST"), so it installs next to the real app and never takes its updates.
+        create("trial") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     buildFeatures { buildConfig = true }
