@@ -55,7 +55,7 @@ Clock (digital or analog, 12/24 hours, date; it shows the time of the TV box its
 - **Remote control** (reaches the TV at its next check-in, within 30 seconds; if offline it runs when the TV reconnects): Reload content, Clear cache & re-download, Restart app, Identify (the screen name flashes on the TV).
 
 ### On the TV itself
-Press **BACK three times** on the remote (or long-press on a touch screen) for the player menu: change the portal address, turn on kiosk mode (use as home screen), allow auto-start, or exit. The app starts on boot and restarts itself after a crash. It keeps playing downloaded content when the internet is down.
+While content plays, the remote's buttons do nothing (only volume and power still work), so nobody can stop it by mistake. Press **BACK three times** (within 3 seconds) to exit the app; after the first press the TV shows how many more presses are needed. **Hold BACK for 3 seconds** (or long-press on a touch screen) for the player menu: change the portal address, turn on kiosk mode (use as home screen), allow auto-start, or exit. The app starts on boot and restarts itself after a crash. It keeps playing downloaded content when the internet is down.
 
 ## Channels
 
@@ -145,7 +145,7 @@ Shows each client's plan, monthly amount and paid / overdue status from the bill
 
 Make the player the TV's **device owner** once, and the TV becomes a dedicated sign:
 - the player is the TV's home screen and opens by itself when the TV powers on;
-- it's **locked**: Home and Back on the remote can't leave it (staff: press Back 3 times for the player menu → Turn off kiosk mode);
+- it's **locked**: Home and Back on the remote can't leave it (staff: hold Back for 3 seconds for the player menu → Turn off kiosk mode);
 - app updates install with no prompt; the screen stays on and there's no lock screen;
 - the screen's page gets **Restart TV** and **Remove device owner** buttons, and Device shows **Device owner: Yes**.
 
@@ -171,7 +171,7 @@ The **? Help** button (bottom right of every page) answers questions about the p
 ## Common problems
 
 - **The TV doesn't show my changes:** did you click Save? Wait 30 seconds. Check the screen is online (Screen Monitoring). Use Remote control → Reload content, or Clear cache & re-download.
-- **Screen shows offline:** check the TV has power and internet, and that the Premier Signage app is open. Turn on auto-start and kiosk mode in the player menu (BACK three times).
+- **Screen shows offline:** check the TV has power and internet, and that the Premier Signage app is open. Turn on auto-start and kiosk mode in the player menu (hold BACK for 3 seconds).
 - **The TV shows a code again:** the screen was removed or replaced in the portal; add it again with Screens → Add screen.
 - **A video doesn't play or stutters:** use MP4 (H.264), 1080p. Very big files take time to download first.
 - **A web page is blank:** some websites refuse to be shown inside other apps; use a screenshot picture or a widget instead.

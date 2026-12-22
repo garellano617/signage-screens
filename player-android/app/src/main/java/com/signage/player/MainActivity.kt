@@ -23,6 +23,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -69,6 +70,8 @@ class MainActivity : ComponentActivity() {
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var lastNetError = ""
     private val backPresses = ArrayDeque<Long>()
+    private var backHeldMenu = false
+    private var backToast: Toast? = null
     /** Proof of play waiting to be sent with the next check-in. */
     private val plays = ArrayDeque<JSONObject>()
 
@@ -505,26 +508,51 @@ class MainActivity : ComponentActivity() {
         statusText.visibility = View.GONE
     }
 
-    // ---------- menu (long-press, MENU key, or BACK three times) ----------
+    // ---------- remote: everything blocked while playing; BACK 3 times exits, BACK held 3 s opens the menu ----------
+
+    /** Keys still allowed while playing: the TV's own volume and power. */
+    private fun allowedKey(code: Int) = code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+        code == KeyEvent.KEYCODE_VOLUME_MUTE || code == KeyEvent.KEYCODE_POWER || code == KeyEvent.KEYCODE_SLEEP ||
+        code == KeyEvent.KEYCODE_WAKEUP
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // The setup screen (server address, pairing) needs the remote.
         if (!::setup.isInitialized || setup.visibility == View.VISIBLE) return super.dispatchKeyEvent(event)
-        if (event.action == KeyEvent.ACTION_UP) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> { showMenu(); return true }
-                // Amazon edition: Back leaves the app (Amazon's rule); the menu is on the remote's menu key.
-                KeyEvent.KEYCODE_BACK -> {
-                    if (BuildConfig.AMAZON) { finish(); return true }
-                    val now = SystemClock.elapsedRealtime()
-                    backPresses.addLast(now)
-                    while (backPresses.isNotEmpty() && now - backPresses.first() > 2_000) backPresses.removeFirst()
-                    if (backPresses.size >= 3) { backPresses.clear(); showMenu() }
-                    return true
+        val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_BACK) {
+            // Amazon edition: Back leaves the app (Amazon's rule); the menu is on the remote's menu key.
+            if (BuildConfig.AMAZON) { if (event.action == KeyEvent.ACTION_UP) finish(); return true }
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) backHeldMenu = false
+                // Held down for 3 seconds: the menu (server, kiosk, exit).
+                if (!backHeldMenu && event.repeatCount > 0 && event.eventTime - event.downTime >= 3_000) {
+                    backHeldMenu = true; backPresses.clear(); backToast?.cancel(); showMenu()
                 }
+                return true
             }
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (backHeldMenu) { backHeldMenu = false; return true }
+                val now = SystemClock.elapsedRealtime()
+                backPresses.addLast(now)
+                while (backPresses.isNotEmpty() && now - backPresses.first() > 3_000) backPresses.removeFirst()
+                backToast?.cancel()
+                if (backPresses.size >= 3) {
+                    backPresses.clear()
+                    finishAffinity(); exitProcess(0)
+                }
+                val left = 3 - backPresses.size
+                backToast = Toast.makeText(this, getString(R.string.back_to_exit, left), Toast.LENGTH_SHORT).also { it.show() }
+            }
+            return true
         }
-        if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
-        return super.dispatchKeyEvent(event)
+        if (BuildConfig.AMAZON && event.action == KeyEvent.ACTION_UP && (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_SETTINGS)) {
+            showMenu(); return true
+        }
+        if (allowedKey(code)) return super.dispatchKeyEvent(event)
+        // Every other button (arrows, OK, menu, numbers, play/pause, channel...) does nothing, so the
+        // content can't be stopped or left by mistake. (Home and some brand buttons are handled by the TV
+        // itself; the menu's kiosk mode keeps the player on screen for those.)
+        return true
     }
 
     private val homeAlias get() = ComponentName(this, "$packageName.HomeAlias")

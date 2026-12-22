@@ -6196,7 +6196,7 @@ async function renderDownload(main) {
       h("div", { class: "card" }, h("h2", {}, "Tips for TVs on a wall"),
         h("ul", { class: "small", style: "padding-left:1.2rem;margin:0;line-height:1.7" },
           h("li", {}, "The app starts by itself when the TV or box powers on."),
-          h("li", {}, "Press BACK three times on the remote for the player menu (portal address, kiosk mode, exit)."),
+          h("li", {}, "While content plays, the remote's buttons do nothing (only volume and power work), so it can't be stopped by mistake. Press BACK three times to exit; hold BACK for 3 seconds for the player menu (portal address, kiosk mode, exit)."),
           h("li", {}, "Kiosk mode makes the player the home screen, so it can't be closed by accident."),
           h("li", {}, "Content is saved on the device and keeps playing if the internet drops."),
           h("li", {}, "Wired internet is more reliable than Wi-Fi for screens."))),

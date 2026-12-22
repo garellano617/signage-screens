@@ -343,3 +343,5 @@ Object.assign(window.I18N_ES.exact, {
   "Drag the ⟳ dot to spin it to any angle. For text that keeps turning on the TV, pick the 🌀 Spin effect. Curved text is one line (new lines become spaces).": "Arrastra el punto ⟳ para girarlo a cualquier ángulo. Para un texto que gire sin parar en la TV, elige el efecto 🌀 Girar. El texto curvo es una sola línea (los saltos de línea se vuelven espacios)."
 });
 window.I18N_ES.patterns.push(["Outside {0}%", "Por fuera {0}%"], ["Inside {0}%", "Por dentro {0}%"]);
+
+Object.assign(window.I18N_ES.exact, { "While content plays, the remote's buttons do nothing (only volume and power work), so it can't be stopped by mistake. Press BACK three times to exit; hold BACK for 3 seconds for the player menu (portal address, kiosk mode, exit).": "Mientras se muestra el contenido, los botones del control no hacen nada (solo funcionan el volumen y el encendido), para que nadie lo detenga por error. Presiona ATRÁS tres veces para salir; mantén ATRÁS 3 segundos para el menú del reproductor (dirección del portal, modo quiosco, salir)." });
