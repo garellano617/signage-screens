@@ -91,6 +91,27 @@ class MainActivity : ComponentActivity() {
             if (++comeBackTries < 15) ui.postDelayed(this, 2_000)
         }
     }
+    // Something covering the player (the voice assistant from the remote's microphone button, a pop-up):
+    // close it and take the screen back, so the sign never stays stuck under it.
+    private var dialogOpen = false
+    private var regainStep = 0
+    private val regainFocus = object : Runnable {
+        override fun run() {
+            val now = SystemClock.elapsedRealtime()
+            if (hasWindowFocus() || !isOnScreen || dialogOpen || isFinishing || (::setup.isInitialized && setup.visibility == View.VISIBLE) ||
+                now < leftOnPurposeUntil || now < Updater.askingUntil) return
+            if (regainStep++ == 0) {
+                // Remote lock on: "Back" to whatever is on top (closes the assistant), then look again.
+                RemoteLock.service?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                ui.postDelayed(this, 1_500); return
+            }
+            runCatching {
+                (RemoteLock.service ?: this@MainActivity).startActivity(Intent(this@MainActivity, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+            if (regainStep < 5) ui.postDelayed(this, 2_500)
+        }
+    }
     /** Staff opened Android settings from the player menu: don't pull the player back for a while. */
     private fun leavingOnPurpose() { leftOnPurposeUntil = SystemClock.elapsedRealtime() + 3 * 60_000 }
     /** Proof of play waiting to be sent with the next check-in. */
@@ -608,7 +629,9 @@ class MainActivity : ComponentActivity() {
             .setTitle(getString(R.string.menu_title, BuildConfig.VERSION_NAME, prefs.deviceId.takeLast(8)))
             .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
             .setNegativeButton(android.R.string.cancel, null)
+            .setOnDismissListener { dialogOpen = false }
             .show()
+        dialogOpen = true
     }
 
     private fun toggleKiosk() {
@@ -635,7 +658,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        ui.removeCallbacks(regainFocus)
         if (hasFocus) hideSystemBars()
+        else if (!dialogOpen) { regainStep = 0; ui.postDelayed(regainFocus, 2_500) }
     }
 
     override fun onResume() {
@@ -643,6 +668,7 @@ class MainActivity : ComponentActivity() {
         isOnScreen = true
         RemoteLock.playerOnScreen = true
         ui.removeCallbacks(comeBack)
+        if (hasWindowFocus()) ui.removeCallbacks(regainFocus)
         // Device owner: home screen, locked kiosk, screen always on (see DeviceOwner).
         if (::prefs.isInitialized && !BuildConfig.AMAZON) DeviceOwner.apply(this, prefs.ownerKiosk)
         wake.trySend(Unit)
@@ -667,7 +693,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        ui.removeCallbacks(comeBack)
+        ui.removeCallbacks(comeBack); ui.removeCallbacks(regainFocus)
         if (::engine.isInitialized) engine.release()
         if (::overlay.isInitialized) overlay.hide()
         super.onDestroy()
