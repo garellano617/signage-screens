@@ -1074,3 +1074,6 @@ html.ed-full .ed.v2 .ed-fit { flex: 1 1 auto; display: flex; align-items: center
 .dp-mid { display: flex; align-items: center; justify-content: center; opacity: .5; font-size: .8rem; }
 .ed-tstyle .dp-panel, .ctx-style .dp-panel { background: transparent; border: 0; padding: 0; margin: 0; }
 .ed-tstyle .muted, .ctx-style .muted { color: rgba(255,255,255,.7); }
+/* A turned item: the frame turns with it, so the arrow cursors would point the wrong way. */
+.ed-frame.turned .ed-h { cursor: move; }
+.ed-preview .so-text.ed-turned, .ed-preview .so-text.ed-turned:hover { outline: none; }

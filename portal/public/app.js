@@ -1713,6 +1713,8 @@ async function renderLayers(main, id, kind) {
 
   function hookBlock(node, b, i) {
     blockNodes[i] = node;
+    // Turned: its flat box outline would show beside the turned picture (the frame turns with it instead).
+    node.classList.toggle("ed-turned", !!(b && b.rot && (b.kind === "shape" || b.kind === "image" || b.kind === "text")));
     // Locked at the bottom (backgrounds): not clickable on the screen; pick it from its timeline bar to unlock it.
     // Previewing a holiday with a picture: the design's own background is hidden, as on the TV. (A class, not
     // style.visibility: the timeline's playback sets that on every timed item and would show it again.)
@@ -2699,8 +2701,14 @@ async function renderLayers(main, id, kind) {
       groupChip.textContent = groupChip.locked ? "🔓 Ungroup" : "🔒 Group";
       groupChip.title = groupChip.locked ? "Take the group apart: each item moves and sizes on its own again" : "Lock these together: they move and resize as one, on the screen and the timeline";
     }
+    // A turned single item: the frame turns with it (around the middle), so it stays the whole box, not cut to the screen.
+    const one = !group && isSel("block") ? L.text.blocks[sel.i] : null;
+    const turnDeg = one && turnable(one) && one.rot ? one.rot : 0;
+    frame.style.transform = turnDeg ? "rotate(" + turnDeg + "deg)" : "";
+    frame.classList.toggle("turned", !!turnDeg);
+    if (one && blockNodes[sel.i]) blockNodes[sel.i].classList.toggle("ed-turned", !!turnDeg);
     // Only the part that's on the screen.
-    const r = r0 && { left: Math.max(r0.left, pv.left), top: Math.max(r0.top, pv.top), right: Math.min(r0.right, pv.right), bottom: Math.min(r0.bottom, pv.bottom) };
+    const r = r0 && turnDeg ? r0 : r0 && { left: Math.max(r0.left, pv.left), top: Math.max(r0.top, pv.top), right: Math.min(r0.right, pv.right), bottom: Math.min(r0.bottom, pv.bottom) };
     if (!host || !r || r.right - r.left < 2 || r.bottom - r.top < 2) { frame.hidden = true; } else {
       const box = host.getBoundingClientRect();
       frame.hidden = false;
@@ -2738,7 +2746,8 @@ async function renderLayers(main, id, kind) {
     // Placed by hand from now on, at its current spot.
     const x0 = (r.left - box.left) / box.width * 100, y0 = (r.top - box.top) / box.height * 100;
     const right = x0 + r.width / box.width * 100, bottom = y0 + r.height / box.height * 100;
-    const fs0 = b.fs || SIZE_EM[b.size] || 2.8, sx = e.clientX, sy = e.clientY;
+    const fs0 = b.fs || SIZE_EM[b.size] || 2.8;
+    let sx = e.clientX, sy = e.clientY;
     const boxy = b.kind === "shape" || b.kind === "widget" || b.kind === "video";
     const w0 = boxy ? 0 : b.w || 0;
     // Sizes when the drag started (every move scales from these, not from the last move).
@@ -2751,7 +2760,13 @@ async function renderLayers(main, id, kind) {
     // Pictures and shapes: a side dot dragged right across to the other side mirrors it (like turning a page over).
     const fh0 = !!b.fh, fv0 = !!b.fv;
     let flipX = false, flipY = false;
-    const mv = ev => {
+    // Turned: read the pointer in the item's own (unturned) direction, so dragging along the turned side works.
+    const ta = turnable(b) && b.rot ? -b.rot * Math.PI / 180 : 0, tcx = r.left + r.width / 2, tcy = r.top + r.height / 2;
+    const unturn = p => { if (!ta) return p; const px = p.clientX - tcx, py = p.clientY - tcy;
+      return { clientX: tcx + px * Math.cos(ta) - py * Math.sin(ta), clientY: tcy + px * Math.sin(ta) + py * Math.cos(ta), shiftKey: p.shiftKey }; };
+    { const p = unturn(e); sx = p.clientX; sy = p.clientY; }
+    const mv = ev0 => {
+      const ev = unturn(ev0);
       let d = (ev.clientX - sx) * dx, dv = dy ? (ev.clientY - sy) * dy : 0;
       if (!moved && Math.abs(d) < 2 && Math.abs(dv) < 2) return;
       moved = true;
