@@ -2027,6 +2027,7 @@ async function renderLayers(main, id, kind) {
   // ---------- selection ----------
   // additive: add / remove this item to the multi-selection (a locked group comes along as a whole).
   function select(next, keepTimeline, additive) {
+    if (cropping) finishCrop(true);
     if (next && next.type === "block" && sceneLockedB(L.text.blocks[next.i])) { toast("This scene is locked. Tap it on the timeline's Scenes row to unlock it."); return; }
     if (additive && next && next.type === "block") {
       const b = L.text.blocks[next.i], mem = grpOf(b);
@@ -2095,14 +2096,106 @@ async function renderLayers(main, id, kind) {
     change(); drawToolbar(); drawSide(); toast("Widget saved.");
   }
   /** Crop a picture: only the part picked shows. Its box shrinks to that part, which stays where it was on the screen. */
-  async function cropPicture(b) {
-    const src = b.image && b.image.src;
-    if (!src) return;
-    const r = await cropDialog(src, b.crop);
-    if (!r) return;
+  // ---------- crop on the design ----------
+  // ✂ Crop shows the whole picture where it is on the design, the cut-off parts dimmed. Drag the box's dots or
+  // edges to pick the part to keep, drag inside it to move it; ✓ Done (or Enter, or tapping elsewhere) keeps it.
+  // Turned, flipped or reshaped pictures use the crop window instead.
+  let cropping = null;
+  const CROP_HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+  const CROP_SHAPES = [["Free", 0], ["Square", 1], ["16:9 wide", 16 / 9], ["4:3", 4 / 3], ["3:4 tall", 3 / 4], ["9:16 tall", 9 / 16]];
+  function cropPicture(b) {
+    const src = b.image && b.image.src, i = L.text.blocks.indexOf(b), node = blockNodes[i];
+    if (!src || i < 0) return;
+    if (cropping) return finishCrop(true);
+    if (b.rot || b.quad || b.fh || b.fv || b.sx || b.pin || !node) return cropInDialog(b);
+    const el = node.querySelector(".so-crop") || node.querySelector("img") || node;
+    const er = el.getBoundingClientRect(), pr = preview.getBoundingClientRect();
+    if (!er.width || !pr.width) return cropInDialog(b);
+    // Pictures placed with a preset spot get a free position first (the crop moves them so the kept part stays put).
+    if (typeof b.x !== "number") { const nr = node.getBoundingClientRect(); b.x = r2((nr.left - pr.left) / pr.width * 100); b.y = r2((nr.top - pr.top) / pr.height * 100); }
     const old = b.crop || [0, 0, 0, 0], ow = 1 - old[0] - old[2], oh = 1 - old[1] - old[3];
-    const wFull = (b.w || 30) / ow, hFull = b.h ? b.h / oh : wFull * r.nh / r.nw;
-    const c = r.crop, cw = 1 - c[0] - c[2], ch = 1 - c[1] - c[3];
+    // The whole picture, as a part of the preview (0..1).
+    const fw = er.width / pr.width / ow, fh = er.height / pr.height / oh;
+    const full = { x: (er.left - pr.left) / pr.width - old[0] * fw, y: (er.top - pr.top) / pr.height - old[1] * fh, w: fw, h: fh };
+    const shade = h("div", { class: "ed-crop-shade" }), box = h("div", { class: "cr-box ed-crop-box" }, h("i", { class: "cr-grid" }), ...CROP_HANDLES.map(k => h("span", { class: "cr-h cr-" + k, "data-k": k })));
+    const layer = h("div", { class: "ed-crop" }, h("div", { class: "ed-crop-clip" }, h("img", { src, alt: "", draggable: "false" }), shade), box);
+    cropping = { b, full, c: old.slice(), lock: 0, layer, shade, box };
+    const host = preview.parentNode;
+    if (getComputedStyle(host).position === "static") host.style.position = "relative";
+    host.append(layer);
+    layer.addEventListener("pointerdown", cropDrag);
+    placeCrop(); placeFrame(); drawToolbar();
+  }
+  /** Put the crop layer over the picture (after zooming or resizing too). */
+  function placeCrop() {
+    if (!cropping) return;
+    const { full, c, layer, shade, box } = cropping, W = preview.offsetWidth, Hh = preview.offsetHeight;
+    Object.assign(layer.style, { left: preview.offsetLeft + full.x * W + "px", top: preview.offsetTop + full.y * Hh + "px", width: full.w * W + "px", height: full.h * Hh + "px" });
+    [shade, box].forEach(n => Object.assign(n.style, { left: c[0] * 100 + "%", top: c[1] * 100 + "%", right: c[2] * 100 + "%", bottom: c[3] * 100 + "%" }));
+  }
+  function cropFit(rt) {
+    const cr = cropping; cr.lock = rt;
+    if (rt) {
+      const pr = cr.layer.offsetWidth / cr.layer.offsetHeight, c = cr.c;
+      let w = 1, hh = 1;
+      if (rt > pr) hh = pr / rt; else w = rt / pr;
+      const cx = (c[0] + 1 - c[2]) / 2, cy = (c[1] + 1 - c[3]) / 2;
+      const l = clampN(cx - w / 2, 0, 1 - w), t = clampN(cy - hh / 2, 0, 1 - hh);
+      cr.c = [l, t, 1 - l - w, 1 - t - hh];
+    }
+    placeCrop(); drawToolbar();
+  }
+  function cropDrag(e) {
+    const cr = cropping;
+    if (!cr || !cr.box.contains(e.target)) return;
+    e.preventDefault(); e.stopPropagation();
+    const MIN = 0.05, k = e.target.dataset.k || "move", r = cr.layer.getBoundingClientRect(), c0 = cr.c.slice(), x0 = e.clientX, y0 = e.clientY;
+    cr.layer.setPointerCapture(e.pointerId);
+    const mv = ev => {
+      const dx = (ev.clientX - x0) / r.width, dy = (ev.clientY - y0) / r.height;
+      let [l, t, rr, bb] = c0;
+      if (k === "move") {
+        const ddx = clampN(dx, -l, rr), ddy = clampN(dy, -t, bb);
+        l += ddx; rr -= ddx; t += ddy; bb -= ddy;
+      } else {
+        if (k.includes("w")) l = clampN(c0[0] + dx, 0, 1 - rr - MIN);
+        if (k.includes("e")) rr = clampN(c0[2] - dx, 0, 1 - l - MIN);
+        if (k.includes("n")) t = clampN(c0[1] + dy, 0, 1 - bb - MIN);
+        if (k.includes("s")) bb = clampN(c0[3] - dy, 0, 1 - t - MIN);
+        if (cr.lock) {
+          // Keep the chosen shape: the side being dragged sets the size, the other side follows.
+          const pr = r.width / r.height, lock = cr.lock;
+          if (k === "n" || k === "s") { const w = (1 - t - bb) * lock / pr; const cx = (l + 1 - rr) / 2; l = cx - w / 2; rr = 1 - cx - w / 2; }
+          else { const hh = (1 - l - rr) * pr / lock; if (k.includes("n")) t = 1 - bb - hh; else bb = 1 - t - hh; }
+          if (l < -1e-6 || rr < -1e-6 || t < -1e-6 || bb < -1e-6) return;
+        }
+      }
+      cr.c = [l, t, rr, bb].map(v => Math.max(0, v));
+      placeCrop();
+    };
+    const up = () => { cr.layer.removeEventListener("pointermove", mv); cr.layer.removeEventListener("pointerup", up); cr.layer.removeEventListener("pointercancel", up); };
+    cr.layer.addEventListener("pointermove", mv); cr.layer.addEventListener("pointerup", up); cr.layer.addEventListener("pointercancel", up);
+  }
+  /** Leave crop mode: keep the new crop (keep = true) or put it back as it was. */
+  function finishCrop(keep) {
+    const cr = cropping;
+    if (!cr) return;
+    cropping = null; cr.layer.remove();
+    if (keep) {
+      const c = cr.c.map(v => Math.round(v * 10000) / 10000), old = cr.b.crop || [0, 0, 0, 0];
+      if (c.some((v, k) => Math.abs(v - old[k]) > 0.0005)) applyCrop(cr.b, c, (cr.full.h * preview.offsetHeight) / (cr.full.w * preview.offsetWidth));
+      else { drawToolbar(); placeFrame(); }
+    } else { drawToolbar(); placeFrame(); }
+  }
+  async function cropInDialog(b) {
+    const r = await cropDialog(b.image.src, b.crop);
+    if (r) applyCrop(b, r.crop, r.nh / r.nw);
+  }
+  /** Use a crop ([left, top, right, bottom] cut off, 0..1). hw: the whole picture's height ÷ width. */
+  function applyCrop(b, c, hw) {
+    const old = b.crop || [0, 0, 0, 0], ow = 1 - old[0] - old[2], oh = 1 - old[1] - old[3];
+    const wFull = (b.w || 30) / ow, hFull = b.h ? b.h / oh : wFull * hw;
+    const cw = 1 - c[0] - c[2], ch = 1 - c[1] - c[3];
     if (typeof b.x === "number") { b.x = r2(b.x + wFull * (c[0] - old[0])); b.y = r2(b.y + hFull * (c[1] - old[1]) * ratio()); }
     let w = wFull * cw, hh = hFull * ch;
     if (w > 100) { hh *= 100 / w; w = 100; }
@@ -2110,6 +2203,16 @@ async function renderLayers(main, id, kind) {
     if (c.every(v => !v)) delete b.crop; else b.crop = c;
     change(); drawToolbar(); setTimeout(placeFrame, 60);
     toast(b.crop ? "Cropped. Tap ✂ Crop again to change it or get the whole picture back." : "The whole picture is back.");
+  }
+  /** The bar while cropping on the design. */
+  function cropBar() {
+    const cr = cropping;
+    return [h("strong", { class: "small" }, "✂ Crop"),
+      h("span", { class: "small muted ed-q-hint" }, "Drag the dots or edges to pick the part to keep. Drag inside the box to move it."),
+      ...CROP_SHAPES.map(([l, rt]) => h("button", { type: "button", class: "small" + (cr.lock === rt ? " on" : ""), onclick: () => cropFit(rt) }, l)),
+      h("button", { type: "button", class: "small", onclick: () => { cr.c = [0, 0, 0, 0]; cr.lock = 0; placeCrop(); drawToolbar(); } }, "↺ Whole picture"),
+      h("button", { type: "button", class: "small", onclick: () => finishCrop(false) }, "Cancel"),
+      h("button", { type: "button", class: "small primary", onclick: () => finishCrop(true) }, "✓ Done")];
   }
   /** A video on the design (loops; muted unless Sound is on). */
   function addVideo(m) {
@@ -2392,6 +2495,7 @@ async function renderLayers(main, id, kind) {
     : { left: Math.min(u.left, r.left), top: Math.min(u.top, r.top), right: Math.max(u.right, r.right), bottom: Math.max(u.bottom, r.bottom) }, null);
   function placeFrame() {
     cancelAnimationFrame(frameRaf);
+    if (cropping) { frame.hidden = true; return; }
     // The frame sits next to the preview (not inside it, which clips), so handles at the screen's edge stay grabbable.
     const host = preview.parentNode;
     if (host && frame.parentNode !== host) { if (getComputedStyle(host).position === "static") host.style.position = "relative"; host.append(frame); }
@@ -2861,7 +2965,7 @@ async function renderLayers(main, id, kind) {
       el.replaceChildren(...kids);
     });
   }
-  new ResizeObserver(() => { drawRulers(); if (V2 && typeof placeFrame === "function") placeFrame(); }).observe(preview);
+  new ResizeObserver(() => { drawRulers(); placeCrop(); if (V2 && typeof placeFrame === "function") placeFrame(); }).observe(preview);
   /** A guide changed: the design has unsaved changes. */
   function guidesChanged() { dirty = true; saveBtn.textContent = "Save changes"; drawGuides(); drawGBar(); }
   /** Move a guide (or a new one coming from a ruler). Off the screen = removed. Snaps to items, margins and the middle. */
@@ -3573,6 +3677,7 @@ async function renderLayers(main, id, kind) {
       flippable(b) ? tbBtn("⇅ Flip", !!b.fv, () => flipSel("v"), "Turn it upside down as a mirror image (top ↔ bottom). Or drag the top or bottom dot across.") : null];
   }
   function drawToolbar() {
+    if (cropping) { toolbar.replaceChildren(...cropBar()); return; }
     if (V2) return drawQuick();
     if (SIMPLE) { toolbar.replaceChildren(...simpleTools()); return; }
     toolbar.replaceChildren(...fullTools());
@@ -5109,6 +5214,7 @@ async function renderLayers(main, id, kind) {
 
   const onKey = e => {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || "") || e.target.isContentEditable || document.querySelector("dialog[open]")) return;
+    if (cropping && (e.key === "Escape" || e.key === "Enter")) { e.preventDefault(); finishCrop(e.key === "Enter"); return; }
     if (e.key === "Escape") closeMenu();
     if (e.key === "Escape" && V2 && full && !isSel("block") && !multi.size) { setFull(false); return; }
     const mod = e.ctrlKey || e.metaKey, k = (e.key || "").toLowerCase();
@@ -5221,7 +5327,7 @@ async function renderLayers(main, id, kind) {
     document.documentElement.classList.remove("ed-hide-nav", "ed-roomy", "ed-v2", "ed-full"); window.removeEventListener("wheel", onWheel);
     if (onDocDown) document.removeEventListener("pointerdown", onDocDown, true);
     document.removeEventListener("fullscreenchange", onFs); if (full && document.fullscreenElement) document.exitFullscreen().catch(() => {}); window.removeEventListener("resize", setNavH);
-    finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); document.removeEventListener("selectionchange", onSelChange); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("hashchange", stop); };
+    finishCrop(false); finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); document.removeEventListener("selectionchange", onSelChange); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("hashchange", stop); };
   window.addEventListener("hashchange", stop);
 }
 
