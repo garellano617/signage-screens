@@ -1982,6 +1982,7 @@ async function renderLayers(main, id, kind) {
       tb && flippable(tb) ? row("⇋", "Flip sideways", "", () => flipSel("h"), true) : null,
       tb && flippable(tb) ? row("⇅", "Flip upside down", "", () => flipSel("v"), true) : null,
       tb && tb.kind === "image" && !tb.locked ? row("✂", tb.crop ? "Change the crop" : "Crop the picture", "", () => cropPicture(tb), true) : null,
+      tb && tb.kind === "image" && !tb.locked ? row("🪄", "Remove the background", "", () => removeBgOnDesign(tb), true) : null,
       tb ? h("hr") : null,
       row("⧉", "Copy", "Ctrl+C", () => copySel(), has),
       row("🖌", "Copy the style", "Ctrl+Alt+C", copyStyle, has),
@@ -2191,6 +2192,36 @@ async function renderLayers(main, id, kind) {
   async function cropInDialog(b) {
     const r = await cropDialog(b.image.src, b.crop);
     if (r) applyCrop(b, r.crop, r.nh / r.nw);
+  }
+  /** Right-click → Remove the background: makes the colour around the edges see-through,
+   *  saves it as a new PNG picture (the original stays in the media library) and swaps it in. Undo brings the old one back. */
+  let removingBg = false;
+  async function removeBgOnDesign(b) {
+    if (removingBg || !b.image || !b.image.src) return;
+    removingBg = true;
+    toast("Removing the background…");
+    try {
+      const img = new Image(); img.crossOrigin = "anonymous"; img.src = b.image.src;
+      try { await img.decode(); } catch (_) { /* checked below */ }
+      if (!img.naturalWidth) throw new Error("This picture can't be opened.");
+      const sc = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = peCanvas(img.naturalWidth * sc, img.naturalHeight * sc);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      const seeds = peEdgeSeeds(c, 32);
+      if (!seeds.length) { toast("The edges are already see-through."); return; }
+      peFlood(c, seeds, 32);
+      const base = String(b.image.name || "picture").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/( \(no background\))+$/, "");
+      const name = (base + " (no background)").slice(0, 190);
+      const blob = await new Promise(r => c.toBlob(r, "image/png"));
+      const added = await uploadMediaFiles([new File([blob], name + ".png", { type: "image/png" })], { category: "png" });
+      const m = added[0]; if (!m) throw new Error("Upload failed.");
+      if (m.name !== name && !m.reused) api("PATCH", "/media/" + m.id, { name }).catch(() => {});
+      if (!media.some(x => x.id === m.id)) { media.unshift(m); images.unshift(m); }
+      if (L.text.blocks.indexOf(b) < 0) return;
+      b.mediaId = m.id; b.image = { src: m.src, name };
+      change(); drawToolbar(); drawSide(); setTimeout(placeFrame, 60);
+      toast("Background removed. Not right? Press Undo to get the old picture back.");
+    } catch (e) { fail(e); } finally { removingBg = false; }
   }
   /** Use a crop ([left, top, right, bottom] cut off, 0..1). hw: the whole picture's height ÷ width. */
   function applyCrop(b, c, hw) {
