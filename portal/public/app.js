@@ -3195,8 +3195,8 @@ async function renderLayers(main, id, kind) {
   const PIN_KEY = "sg-ed-pin";
   let pinStage = true;
   try { pinStage = localStorage.getItem(PIN_KEY) !== "0"; } catch (_) {}
-  // The phone menu bar stays at the top; the pinned design sits just under it.
-  const setNavH = () => { const n = document.querySelector(".layout > .nav"); const st = n && getComputedStyle(n).position === "sticky"; document.documentElement.style.setProperty("--navh", (st ? n.offsetHeight : 0) + "px"); };
+  // The phone menu bar stays at the top; the pinned design sits just under it (the side menu on computers does not count).
+  const setNavH = () => { const n = document.querySelector(".layout > .nav"); const st = n && getComputedStyle(n).position === "sticky" && n.offsetWidth > innerWidth / 2; document.documentElement.style.setProperty("--navh", (st ? n.offsetHeight : 0) + "px"); };
   function drawGBar() {
     const tog = (txt, key, title) => h("button", { type: "button", class: "small" + (G[key] ? " on" : ""), "aria-pressed": G[key] ? "true" : "false", title,
       onclick: () => { G[key] = !G[key]; drawGuides(); drawGBar(); } }, txt);
@@ -3204,7 +3204,7 @@ async function renderLayers(main, id, kind) {
     sizeCanvas();
     const zb = (txt, label, fn) => h("button", { type: "button", class: "small icon-btn", title: label, "aria-label": label, onclick: fn }, txt);
     gBar.replaceChildren(
-      // Phones: keep the design stuck at the top while scrolling through the settings below it.
+      // Keep the design stuck at the top while scrolling through the settings below it.
       h("button", { type: "button", class: "small gb-pin" + (pinStage ? " on" : ""), "aria-pressed": pinStage ? "true" : "false",
         title: "Keep the design on screen while you scroll down to the settings",
         onclick: () => { pinStage = !pinStage; try { localStorage.setItem(PIN_KEY, pinStage ? "1" : "0"); } catch (_) {} const ed = gBar.closest(".ed"); if (ed) ed.classList.toggle("pin-stage", pinStage); setNavH(); drawGBar(); } },

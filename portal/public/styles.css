@@ -276,7 +276,7 @@ dialog:has(.widget-dialog) { width: min(920px, calc(100vw - 32px)); }
 }
 
 /* design editor: toolbar, side panel, stage, timeline */
-.ed { display: grid; grid-template-columns: 310px minmax(0, 1fr); grid-template-areas: "tool tool" "side stage" "tl tl"; gap: .75rem; }
+.ed { display: grid; grid-template-columns: 310px minmax(0, 1fr); grid-template-areas: "side stage" "side tool" "tl tl"; gap: .75rem; }
 .ed > .card { min-width: 0; }
 .ed-toolbar { grid-area: tool; display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .6rem; min-height: 50px; padding: .5rem .75rem; }
 .ed-toolbar select, .ed-toolbar input[type=number] { width: auto; padding: .3rem .45rem; font-size: .9rem; }
@@ -347,7 +347,7 @@ dialog:has(.widget-dialog) { width: min(920px, calc(100vw - 32px)); }
 .tl-image, .tl-text { touch-action: none; }
 .tl-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ef4444; left: calc(var(--hw) + (100% - var(--hw)) * var(--p, 0)); pointer-events: none; z-index: 2; }
 @media (max-width: 900px) {
-  .ed { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tool" "stage" "side" "tl"; }
+  .ed { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "tool" "side" "tl"; }
   .ed-side { height: auto; min-height: 0; }
   .ed-stage { min-height: 0; }
   .tl-body { --hw: 92px; }
@@ -656,7 +656,7 @@ h3.form-sub { font-size: .95rem; margin: 1rem 0 .5rem; }
 html.ed-roomy main { max-width: none; }
 html.ed-hide-nav .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
 html.ed-hide-nav .layout > .nav { display: none; }
-.ed.hide-side { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tool" "stage" "tl"; }
+.ed.hide-side { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "tool" "tl"; }
 .ed.hide-side > .ed-side, .ed.hide-tool > .ed-toolbar, .ed.hide-tl > .ed-timeline { display: none; }
 .ed-zoom { position: relative; }
 .ed-zoom.zoomed { overflow: auto; max-height: calc(100vh - 140px); overscroll-behavior: contain; }
@@ -799,11 +799,9 @@ body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-se
 .sp-quick button.small { padding: .15rem .5rem; font-size: .78rem; }
 
 /* ---------- phones and tablets ---------- */
-.guide-bar .gb-pin { display: none; }
 @media (max-width: 760px) {
   /* Designer on a phone: the design first, its settings right under it. */
   .ed { grid-template-areas: "stage" "tool" "side" "tl"; }
-  .guide-bar .gb-pin { display: inline-flex; }
   /* The design's tool buttons: one row you swipe sideways instead of four rows. */
   .guide-bar { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: 2px; }
   .guide-bar::-webkit-scrollbar { display: none; }
@@ -811,11 +809,17 @@ body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-se
   .guide-bar .gb-group .icon-btn { flex: 0 0 auto; min-width: 2.4rem; padding-left: .35rem; padding-right: .35rem; }
   .ed-stage > p.small { display: none; }
 }
-@media (max-width: 760px) and (min-height: 560px) {
-  /* Keep the design stuck at the top while scrolling the settings (📌 button turns it off). */
+/* The design comes first on every screen; keep it stuck at the top while scrolling the settings (📌 button turns it off). */
+@media (min-height: 560px) {
   .ed.pin-stage > .ed-stage { position: sticky; top: var(--navh, 0px); z-index: 15; padding: .5rem; box-shadow: 0 6px 14px rgba(0,0,0,.18); }
   html.ed-hide-nav .ed.pin-stage > .ed-stage { top: 0; }
   .ed.pin-stage .ed-zoom.zoomed { max-height: 45vh; }
+}
+@media (min-height: 560px) and (min-width: 761px) {
+  /* Computers and tablets: a pinned design is at most half the window tall, so the settings under it still fit. */
+  .ed.pin-stage .ed-zoom { max-width: calc(50vh * 16 / 9); margin: 0 auto; }
+  .ed.pin-stage .ed-zoom:has(> .ed-canvas.portrait) { max-width: 50vh; }
+  .ed.pin-stage > .ed-stage > p.small { display: none; }
 }
 /* Bigger tap targets for fingers. */
 @media (pointer: coarse) {
@@ -837,7 +841,7 @@ body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-se
 .mode-switch button { flex: 1 1 auto; justify-content: center; background: transparent; border: 0; border-radius: 0; color: #c3cad8; padding: .45rem .3rem; font-size: .78rem; font-weight: 600; min-width: 0; }
 .mode-switch button.on { background: var(--accent); color: #fff; }
 @media (max-width: 760px) { .nav .mode-switch { order: -2; margin: 0 .25rem; } .mode-switch button { padding: .45rem .55rem; } }
-.ed.simple { grid-template-areas: "tool tool" "side stage" "tl tl"; }
+.ed.simple { grid-template-areas: "side stage" "side tool" "tl tl"; }
 .ed.simple .ed-stage > p.small { display: none; }
 .ed.simple .guide-bar > :not(.gb-pin):not(.gb-edit) { display: none; }
 .ed.simple .ed-toolbar { gap: .55rem .7rem; padding: .7rem .9rem; }
@@ -847,7 +851,7 @@ body.ed-boxing, body.ed-boxing * { user-select: none !important; -webkit-user-se
 .simple-words { display: flex; flex-direction: column; gap: .25rem; flex: 1 1 260px; margin: 0; }
 .simple-words textarea { font-size: 1rem; min-height: 3.2rem; }
 .simple-hint { margin: .2rem 0 .6rem; font-weight: 600; }
-@media (max-width: 900px) { .ed.simple { grid-template-areas: "tool" "stage" "tl" "side"; } }
+@media (max-width: 900px) { .ed.simple { grid-template-areas: "stage" "tool" "tl" "side"; } }
 @media (max-width: 760px) { .ed.simple { grid-template-areas: "stage" "tool" "tl" "side"; } }
 
 /* Simple mode timeline: one row of slides with times and thumbnails. */
