@@ -2032,7 +2032,62 @@ async function renderLayers(main, id, kind) {
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
   const key = s => MAC ? s.replace(/Ctrl\+/g, "⌘").replace(/Alt\+/g, "⌥") : s;
   let ctxMenu = null, steadyAt = 0;
-  function closeMenu() { if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; } }
+  function closeMenu() { if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; drawTStyle(); } }
+  // ---- Full screen: a small style bar right by the selected text (font, size, colour, colour palettes) ----
+  const TEXT_SWATCHES = ["#ffffff", "#000000", "#9ca3af", "#ef4444", "#f97316", "#facc15", "#22c55e", "#14b8a6", "#3b82f6", "#6366f1", "#a855f7", "#ec4899"];
+  const isFull = () => document.documentElement.classList.contains("ed-full");
+  const tStyle = h("div", { class: "ed-tstyle", hidden: true, role: "toolbar", "aria-label": "Text style" });
+  let tsFor = null, tsMix = false, tsLast = null;
+  /** The colour-mix row starts closed for each new text. */
+  const tsTarget = b => { if (b !== tsLast) { tsLast = b; tsMix = false; } };
+  /** Font, size, colour swatches, any colour and colour mixes for a text (in the full-screen style bar and the right-click menu). */
+  function styleBox(b) {
+    tsTarget(b);
+    const fsNow = () => b.fs || SIZE_EM[b.size] || 2.8;
+    const again = () => { const n = styleBox(b); el.replaceWith(n); placeTStyle(); };
+    const sb = (txt, on, fn, label) => h("button", { type: "button", class: "small" + (on ? " on" : ""), "aria-label": label || txt, title: label || txt, onclick: fn }, txt);
+    const sizeIn = h("input", { type: "number", class: "ts-size", min: 1, max: 30, step: 0.2, value: fsNow(), "aria-label": "Text size",
+      oninput: e => { const v = Number(e.target.value); if (v > 0) { b.fs = clampN(v, 1, 30); change(); } } });
+    const bump = k => { resizeBy(b, k); sizeIn.value = fsNow(); };
+    const setColor = c => { b.color = c; delete b.grad; change(); again(); };
+    const cur = String(b.color || "#ffffff").toLowerCase();
+    const el = h("div", { class: "ts-box" },
+      h("div", { class: "ts-row" },
+        h("select", { "aria-label": "Font", title: "Font", onchange: e => {
+          if (e.target.value === FONT_MANAGE) { e.target.value = b.font || "sans"; fontsDialog(f2 => { b.font = f2.value; change(); again(); }).then(() => again()); return; }
+          b.font = e.target.value; change();
+        } }, fontOpts(b.font || "sans")),
+        sb("A−", false, () => bump(1 / 1.15), "Smaller"), sizeIn, sb("A+", false, () => bump(1.15), "Bigger"),
+        sb("B", !!b.bold, () => { b.bold = !b.bold; b.wt = 0; change(); again(); }, "Bold"),
+        sb("I", !!b.italic, () => { b.italic = !b.italic; change(); again(); }, "Italic")),
+      h("div", { class: "ts-row" },
+        ...TEXT_SWATCHES.map(c => h("button", { type: "button", class: "ts-sw" + (!b.grad && cur === c ? " on" : ""), style: "background:" + c, "aria-label": "Colour " + c, title: c, "data-noi18n": "", onclick: () => setColor(c) })),
+        h("label", { class: "ts-any", title: "Any colour" }, h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(cur) ? cur : "#ffffff", "aria-label": "Any colour",
+          oninput: e => { b.color = e.target.value; delete b.grad; change(); }, onchange: () => again() }), "🎨"),
+        sb("🌈", tsMix || !!b.grad, () => { tsMix = !tsMix; again(); }, "Colour mix (a gradient)")),
+      tsMix || b.grad ? h("div", { class: "ts-row ts-mix" },
+        sb("■ One colour", !b.grad, () => { if (b.grad) { delete b.grad; change(); again(); } }),
+        gradSwatches(g => { b.grad = g; change(); again(); }, b.grad)) : null);
+    return el;
+  }
+  function drawTStyle() {
+    const one = isFull() && !cropping && !editing && !multi.size && isSel("block") ? L.text.blocks[sel.i] : null;
+    tsFor = one && one.kind === "text" && !one.locked && !one.bgl ? one : null;
+    if (!tsFor || ctxMenu) { tStyle.hidden = true; tStyle.replaceChildren(); return; }
+    tStyle.replaceChildren(styleBox(tsFor)); tStyle.hidden = false;
+    if (!tStyle.isConnected) document.body.append(tStyle);
+    placeTStyle();
+  }
+  /** Just under the text (above it if there's no room below), kept on the screen. */
+  function placeTStyle() {
+    if (tStyle.hidden || !tsFor) return;
+    const n = blockNodes[L.text.blocks.indexOf(tsFor)]; if (!n) return;
+    const r = n.getBoundingClientRect(), w = tStyle.offsetWidth, hh = tStyle.offsetHeight;
+    let top = r.bottom + 14;
+    if (top + hh > innerHeight - 8) top = Math.max(56, r.top - hh - 44);
+    tStyle.style.left = Math.round(clampN(r.left + r.width / 2 - w / 2, 8, Math.max(8, innerWidth - w - 8))) + "px";
+    tStyle.style.top = Math.round(Math.min(top, innerHeight - hh - 8)) + "px";
+  }
   function editMenu(x, y, at) {
     closeMenu();
     const has = selectedBlocks().length > 0;
@@ -2042,6 +2097,8 @@ async function renderLayers(main, id, kind) {
     const txts = selectedBlocks().filter(x => x.kind === "text");
     const tb = selectedBlocks().length === 1 && turnable(selectedBlocks()[0]) && !selectedBlocks()[0].pin ? selectedBlocks()[0] : null;
     ctxMenu = h("div", { class: "ctx-menu", role: "menu" },
+      one && isFull() && !one.locked ? h("div", { class: "ctx-style" }, styleBox(one)) : null,
+      one && isFull() && !one.locked ? h("hr") : null,
       one ? row("✏️", "Edit the text", "Double-click", () => startTyping(L.text.blocks.indexOf(one)), true) : null,
       one ? h("button", { type: "button", class: "ctx-item", onclick: () => textMenu(x, y, one, 0, one.text.length) },
         h("span", { class: "ctx-ic", "aria-hidden": "true" }, "↕"), h("span", { class: "ctx-label" }, "Spacing: lines and letters"), h("kbd", {}, "›")) : null,
@@ -2067,6 +2124,7 @@ async function renderLayers(main, id, kind) {
       row("↶", "Undo", "Ctrl+Z", undoStep, hi > 0 || !!histT),
       row("↷", "Redo", "Ctrl+Y", redoStep, hi < hist.length - 1));
     document.body.append(ctxMenu);
+    tStyle.hidden = true;
     const r = ctxMenu.getBoundingClientRect();
     ctxMenu.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + "px";
     ctxMenu.style.top = Math.max(6, y + r.height > innerHeight - 6 ? y - r.height : y) + "px";
@@ -2633,6 +2691,7 @@ async function renderLayers(main, id, kind) {
     frame.classList.toggle("corners", !quadBox.hidden);
     // Keep following it while it's selected (it can animate, the timeline can hide it, the page can resize).
     if (node) frameRaf = requestAnimationFrame(placeFrame);
+    placeTStyle();
   }
   /**
    * How much bigger / smaller a corner drag makes something: the pointer's distance from the opposite (fixed) corner,
@@ -2812,6 +2871,7 @@ async function renderLayers(main, id, kind) {
     setPlaying(false);
     if (!isSel("block", i) || multi.size) select({ type: "block", i });
     editing = { i, b, node, before: b.text, parts: JSON.stringify(TYPE_PARTS.map(k => b[k] || [])) };
+    drawTStyle();
     // The words keep their look while typing: each part's font, size, colour, spacing and placement stay on screen.
     drawTyping();
     node.style.visibility = "visible";
@@ -2925,6 +2985,7 @@ async function renderLayers(main, id, kind) {
     editing = null;
     node.contentEditable = "false"; node.removeAttribute("contenteditable");
     node.classList.remove("ed-typing"); frame.classList.remove("typing");
+    setTimeout(drawTStyle, 0);
     const sl = getSelection(); if (sl && node.contains(sl.anchorNode)) sl.removeAllRanges();
     if (cancel) { b.text = before; JSON.parse(editing0.parts).forEach((v, k) => { b[TYPE_PARTS[k]] = v; }); }
     if (!b.text.trim()) {
@@ -3783,6 +3844,7 @@ async function renderLayers(main, id, kind) {
       flippable(b) ? tbBtn("⇅ Flip", !!b.fv, () => flipSel("v"), "Turn it upside down as a mirror image (top ↔ bottom). Or drag the top or bottom dot across.") : null];
   }
   function drawToolbar() {
+    drawTStyle();
     if (cropping) { toolbar.replaceChildren(...cropBar()); return; }
     if (V2) return drawQuick();
     if (SIMPLE) { toolbar.replaceChildren(...simpleTools()); return; }
@@ -5363,6 +5425,7 @@ async function renderLayers(main, id, kind) {
   function setFull(on) {
     full = on; const root = document.documentElement;
     root.classList.toggle("ed-full", on);
+    drawTStyle();
     try {
       if (on && root.requestFullscreen && !document.fullscreenElement) root.requestFullscreen().catch(() => {});
       else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -5431,6 +5494,7 @@ async function renderLayers(main, id, kind) {
     if (location.hash === myHash) return; // still here (e.g. "Keep editing" on unsaved changes)
     // Leaving the design: the page goes back to normal (the choice is remembered for next time).
     document.documentElement.classList.remove("ed-hide-nav", "ed-roomy", "ed-v2", "ed-full"); window.removeEventListener("wheel", onWheel);
+    tStyle.remove();
     if (onDocDown) document.removeEventListener("pointerdown", onDocDown, true);
     document.removeEventListener("fullscreenchange", onFs); if (full && document.fullscreenElement) document.exitFullscreen().catch(() => {}); window.removeEventListener("resize", setNavH);
     finishCrop(false); finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); document.removeEventListener("selectionchange", onSelChange); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("hashchange", stop); };
