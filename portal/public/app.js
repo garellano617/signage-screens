@@ -1981,6 +1981,7 @@ async function renderLayers(main, id, kind) {
       tb ? row("↺", "Turn left 90°", "", () => turnSel(-90), true) : null,
       tb && flippable(tb) ? row("⇋", "Flip sideways", "", () => flipSel("h"), true) : null,
       tb && flippable(tb) ? row("⇅", "Flip upside down", "", () => flipSel("v"), true) : null,
+      tb && tb.kind === "image" && !tb.locked ? row("✂", tb.crop ? "Change the crop" : "Crop the picture", "", () => cropPicture(tb), true) : null,
       tb ? h("hr") : null,
       row("⧉", "Copy", "Ctrl+C", () => copySel(), has),
       row("🖌", "Copy the style", "Ctrl+Alt+C", copyStyle, has),
