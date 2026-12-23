@@ -1296,6 +1296,162 @@ function planeFields(ef, images, onchange) {
 }
 const colorIn = (val, onchange, label) => h("label", { class: "color-in" }, h("input", { type: "color", value: val, oninput: e => onchange(e.target.value) }), label);
 
+// ---------- colour mixes (gradients) ----------
+// g = { type: "linear" | "radial", angle: degrees (0 = up, 90 = to the right), stops: [[colour, 0..100 %], …] }
+const PALETTE = ["#ffffff", "#d1d5db", "#6b7280", "#111827", "#000000", "#7f1d1d", "#dc2626", "#f43f5e", "#ec4899", "#d946ef", "#a855f7", "#7c3aed",
+  "#4f46e5", "#2563eb", "#0ea5e9", "#06b6d4", "#14b8a6", "#16a34a", "#84cc16", "#facc15", "#f59e0b", "#f97316", "#78350f", "#fde68a"];
+const SOLID_BGS = ["#000000", "#ffffff", "#111827", "#374151", "#1e3a8a", "#2563eb", "#0f766e", "#14532d", "#16a34a", "#7f1d1d", "#dc2626", "#f97316", "#f59e0b", "#facc15", "#7c3aed", "#ec4899"];
+const lin = (angle, stops) => ({ type: "linear", angle, stops });
+const GRADIENTS = [
+  ["Sunset", lin(135, [["#f97316", 0], ["#ec4899", 55], ["#7c3aed", 100]])],
+  ["Ocean", lin(180, [["#0ea5e9", 0], ["#1e3a8a", 100]])],
+  ["Forest", lin(160, [["#84cc16", 0], ["#065f46", 100]])],
+  ["Fire", lin(0, [["#7f1d1d", 0], ["#dc2626", 45], ["#facc15", 100]])],
+  ["Night sky", lin(180, [["#111827", 0], ["#312e81", 60], ["#4c1d95", 100]])],
+  ["Gold", lin(135, [["#78350f", 0], ["#f59e0b", 50], ["#fde68a", 100]])],
+  ["Candy", lin(90, [["#f472b6", 0], ["#a78bfa", 50], ["#60a5fa", 100]])],
+  ["Mint", lin(135, [["#ccfbf1", 0], ["#14b8a6", 100]])],
+  ["Rainbow", lin(90, [["#ef4444", 0], ["#f59e0b", 20], ["#facc15", 38], ["#22c55e", 56], ["#3b82f6", 76], ["#8b5cf6", 100]])],
+  ["Silver", lin(180, [["#f3f4f6", 0], ["#9ca3af", 100]])],
+  ["Spotlight", { type: "radial", angle: 0, stops: [["#fef3c7", 0], ["#b45309", 60], ["#1c1917", 100]] }],
+  ["Blue glow", { type: "radial", angle: 0, stops: [["#22d3ee", 0], ["#1e3a8a", 70], ["#020617", 100]] }]];
+const cloneG = g => JSON.parse(JSON.stringify(g));
+/** A first colour mix from one colour: that colour into a second one. */
+const startGrad = c => lin(90, [[/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#2563eb", 0], [String(c).toLowerCase() === "#ffffff" ? "#facc15" : "#ffffff", 100]]);
+/** Ready-made mixes as small swatches; pick(g) gets a copy. */
+const gradSwatches = (pick, cur) => h("div", { class: "ge-presets" }, GRADIENTS.map(([name, g]) =>
+  h("button", { type: "button", class: "ge-preset" + (cur && JSON.stringify(cur.stops) === JSON.stringify(g.stops) && cur.type === g.type ? " on" : ""),
+    title: name, "aria-label": name, style: "background-image:" + SignageOverlay.gradCss(g), onclick: () => pick(cloneG(g)) })));
+/**
+ * The colour-mix editor: a bar with a dot for each colour (drag to move, tap the bar to add one), the picked colour
+ * (any colour, or one from the palette), straight or round, and the direction. Changes g in place, then calls onchange.
+ */
+function gradEditor(g, onchange) {
+  const box = h("div", { class: "ge" });
+  let cur = g.stops[0];
+  const sorted = () => g.stops.slice().sort((a, b) => a[1] - b[1]);
+  const barBg = () => "linear-gradient(90deg, " + sorted().map(x => x[0] + " " + x[1] + "%").join(", ") + ")";
+  const changed = () => { onchange(); };
+  function draw() {
+    const bar = h("div", { class: "ge-bar", title: "Tap the bar to add a colour there" });
+    bar.style.backgroundImage = barBg();
+    const dots = g.stops.map(st => {
+      const d = h("button", { type: "button", class: "ge-dot" + (st === cur ? " on" : ""), title: "Drag to move this colour. Tap to change it.", "aria-label": "Colour at " + Math.round(st[1]) + "%" });
+      d.style.left = st[1] + "%"; d.style.background = st[0];
+      d.addEventListener("pointerdown", e => {
+        e.preventDefault(); e.stopPropagation();
+        cur = st; box.querySelectorAll(".ge-dot").forEach(x => x.classList.toggle("on", x === d));
+        const r = bar.getBoundingClientRect();
+        d.setPointerCapture(e.pointerId);
+        const mv = ev => { st[1] = Math.round(clampN((ev.clientX - r.left) / r.width * 100, 0, 100)); d.style.left = st[1] + "%"; bar.style.backgroundImage = barBg(); changed(); };
+        const up = () => { d.removeEventListener("pointermove", mv); d.removeEventListener("pointerup", up); d.removeEventListener("pointercancel", up); draw(); };
+        d.addEventListener("pointermove", mv); d.addEventListener("pointerup", up); d.addEventListener("pointercancel", up);
+      });
+      return d;
+    });
+    bar.addEventListener("pointerdown", e => {
+      if (e.target !== bar) return;
+      if (g.stops.length >= 8) { toast("Up to 8 colours in one mix."); return; }
+      const r = bar.getBoundingClientRect(), p = Math.round(clampN((e.clientX - r.left) / r.width * 100, 0, 100));
+      cur = [cur ? cur[0] : "#ffffff", p]; g.stops.push(cur); changed(); draw();
+    });
+    const setColor = c => { cur[0] = c; changed(); draw(); };
+    const lin = g.type !== "radial";
+    const dirs = [["↑", 0], ["↗", 45], ["→", 90], ["↘", 135], ["↓", 180], ["↙", 225], ["←", 270], ["↖", 315]];
+    const angOut = h("span", { class: "sp-val" }, Math.round(g.angle || 0) + "°");
+    box.replaceChildren(
+      h("div", { class: "ge-track" }, bar, ...dots),
+      h("p", { class: "small muted", style: "margin:0" }, "Tap the bar to add a colour. Drag the dots to move them. Up to 8 colours."),
+      h("div", { class: "ge-row" },
+        h("label", { class: "color-in" }, h("input", { type: "color", value: cur[0], oninput: e => { cur[0] = e.target.value; box.querySelector(".ge-dot.on").style.background = cur[0]; bar.style.backgroundImage = barBg(); changed(); }, onchange: () => draw() }), "This colour"),
+        h("button", { type: "button", class: "small", disabled: g.stops.length <= 2, onclick: () => { g.stops.splice(g.stops.indexOf(cur), 1); cur = g.stops[0]; changed(); draw(); } }, "🗑 Remove this colour")),
+      h("div", { class: "ge-palette" }, PALETTE.map(c => h("button", { type: "button", class: "ge-sw" + (c === cur[0] ? " on" : ""), title: c, "aria-label": c, style: "background:" + c, onclick: () => setColor(c) }))),
+      h("div", { class: "ge-row" },
+        h("button", { type: "button", class: "small" + (lin ? " on" : ""), onclick: () => { g.type = "linear"; changed(); draw(); } }, "▬ Straight"),
+        h("button", { type: "button", class: "small" + (lin ? "" : " on"), onclick: () => { g.type = "radial"; changed(); draw(); } }, "◉ Round"),
+        h("button", { type: "button", class: "small", title: "Swap the colours end to end", onclick: () => { g.stops.forEach(x => { x[1] = 100 - x[1]; }); changed(); draw(); } }, "⇄ Reverse")),
+      lin ? h("div", { class: "ge-row" },
+        ...dirs.map(([l, a]) => h("button", { type: "button", class: "small ge-dir" + ((g.angle || 0) === a ? " on" : ""), title: "Direction " + a + "°", onclick: () => { g.angle = a; changed(); draw(); } }, l))) : null,
+      lin ? h("label", { class: "sp-row" }, h("span", {}, "Direction"),
+        h("input", { type: "range", min: 0, max: 359, step: 1, value: g.angle || 0, oninput: e => { g.angle = Number(e.target.value); angOut.textContent = g.angle + "°"; changed(); } }), angOut) : null);
+  }
+  draw();
+  return box;
+}
+
+// ---------- cropping a picture ----------
+/** Pick the part of a picture to keep. crop = [left, top, right, bottom] cut off (fractions). Resolves { crop, nw, nh } or null. */
+function cropDialog(src, start) {
+  let c = (start || [0, 0, 0, 0]).slice(), lock = 0, nw = 0, nh = 0;
+  const img = h("img", { src, alt: "", draggable: "false", class: "cr-img" });
+  const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+  const box = h("div", { class: "cr-box" }, h("i", { class: "cr-grid" }), ...HANDLES.map(k => h("span", { class: "cr-h cr-" + k, "data-k": k })));
+  const stage = h("div", { class: "cr-stage" }, img, box);
+  const info = h("p", { class: "small muted", style: "margin:.4rem 0 0" });
+  const MIN = 0.05;
+  const place = () => {
+    box.style.left = c[0] * 100 + "%"; box.style.top = c[1] * 100 + "%"; box.style.right = c[2] * 100 + "%"; box.style.bottom = c[3] * 100 + "%";
+    if (nw) info.textContent = "Keeping " + Math.round(nw * (1 - c[0] - c[2])) + " × " + Math.round(nh * (1 - c[1] - c[3])) + " of " + nw + " × " + nh + " pixels.";
+  };
+  /** Biggest box of this shape (width ÷ height, in pixels) that fits, centred where the box is now. */
+  const fit = rt => {
+    lock = rt;
+    if (!rt || !nw) { draw(); return; }
+    const pr = nw / nh;
+    let w = 1, hh = 1;
+    if (rt > pr) hh = pr / rt; else w = rt / pr;
+    const cx = (c[0] + 1 - c[2]) / 2, cy = (c[1] + 1 - c[3]) / 2;
+    const l = clampN(cx - w / 2, 0, 1 - w), t = clampN(cy - hh / 2, 0, 1 - hh);
+    c = [l, t, 1 - l - w, 1 - t - hh];
+    draw();
+  };
+  const shapes = [["Free", 0], ["Square", 1], ["16:9 wide", 16 / 9], ["4:3", 4 / 3], ["3:4 tall", 3 / 4], ["9:16 tall", 9 / 16]];
+  const btns = h("div", { class: "ge-row", style: "margin-top:.5rem" });
+  function draw() {
+    place();
+    btns.replaceChildren(...shapes.map(([l, rt]) => h("button", { type: "button", class: "small" + (lock === rt ? " on" : ""), onclick: () => fit(rt) }, l)),
+      h("button", { type: "button", class: "small", onclick: () => { c = [0, 0, 0, 0]; lock = 0; draw(); } }, "↺ Whole picture"));
+  }
+  stage.addEventListener("pointerdown", e => {
+    if (!nw || !box.contains(e.target)) return;
+    e.preventDefault();
+    const k = e.target.dataset.k || "move", r = stage.getBoundingClientRect(), c0 = c.slice(), x0 = e.clientX, y0 = e.clientY;
+    stage.setPointerCapture(e.pointerId);
+    const mv = ev => {
+      const dx = (ev.clientX - x0) / r.width, dy = (ev.clientY - y0) / r.height;
+      let [l, t, rr, bb] = c0;
+      if (k === "move") {
+        const ddx = clampN(dx, -l, rr), ddy = clampN(dy, -t, bb);
+        l += ddx; rr -= ddx; t += ddy; bb -= ddy;
+      } else {
+        if (k.includes("w")) l = clampN(c0[0] + dx, 0, 1 - rr - MIN);
+        if (k.includes("e")) rr = clampN(c0[2] - dx, 0, 1 - l - MIN);
+        if (k.includes("n")) t = clampN(c0[1] + dy, 0, 1 - bb - MIN);
+        if (k.includes("s")) bb = clampN(c0[3] - dy, 0, 1 - t - MIN);
+        if (lock) {
+          // Keep the chosen shape: the side being dragged sets the size, the other side follows.
+          const pr = nw / nh;
+          if (k === "n" || k === "s") { const w = (1 - t - bb) * lock / pr; const cx = (l + 1 - rr) / 2; l = cx - w / 2; rr = 1 - cx - w / 2; }
+          else { const hh = (1 - l - rr) * pr / lock; if (k.includes("n")) t = 1 - bb - hh; else if (k.includes("s") || k === "e" || k === "w") bb = 1 - t - hh; }
+          if (l < -1e-6 || rr < -1e-6 || t < -1e-6 || bb < -1e-6) return;
+        }
+      }
+      c = [l, t, rr, bb].map(v => Math.max(0, v));
+      place();
+    };
+    const up = () => { stage.removeEventListener("pointermove", mv); stage.removeEventListener("pointerup", up); stage.removeEventListener("pointercancel", up); };
+    stage.addEventListener("pointermove", mv); stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+  });
+  img.addEventListener("load", () => { nw = img.naturalWidth; nh = img.naturalHeight; draw(); });
+  draw();
+  return dialog("✂ Crop the picture", h("div", { class: "cr-wrap" },
+    h("p", { class: "small muted", style: "margin:0 0 .5rem" }, "Drag the white box to pick the part to keep. Drag its dots to make it bigger or smaller."),
+    h("div", { class: "cr-outer" }, stage), info, btns), { submit: "Crop", onSubmit: () => {
+      if (!nw) throw new Error("The picture hasn't loaded yet. Try again in a moment.");
+      return { crop: c.map(v => Math.round(v * 10000) / 10000), nw, nh };
+    } });
+}
+
 const FONT_LABELS = [["sans", "Sans"], ["serif", "Serif"], ["condensed", "Condensed"], ["mono", "Typewriter"], ["script", "Script"],
   ["anton", "Anton (tall & heavy)"], ["bebas", "Bebas Neue (tall caps)"], ["oswald", "Oswald (bold condensed)"], ["archivo", "Archivo Black (extra heavy)"], ["slab", "Alfa Slab (heavy slab)"], ["abril", "Abril Fatface (bold elegant)"], ["bungee", "Bungee (sign letters)"], ["titan", "Titan One (round & chunky)"], ["luckiest", "Luckiest Guy (fun & bold)"], ["bangers", "Bangers (comic)"], ["righteous", "Righteous (retro)"], ["lobster", "Lobster (bold script)"], ["pacifico", "Pacifico (surf script)"], ["marker", "Permanent Marker (hand drawn)"]];
 // ---------- uploaded fonts (designer's Font menu) ----------
@@ -1558,7 +1714,7 @@ async function renderLayers(main, id, kind) {
     node.classList.toggle("ed-hol-hidden", !!(pvHoliday && pvHoliday.mediaId && Holidays.isBackground(b)));
     // In a locked (finished) scene: shown, but not clickable.
     if (sceneLockedB(b)) { node.style.pointerEvents = "none"; node.classList.remove("ed-selected"); return; }
-    if (b.locked) {
+    if (b.locked || b.bgl) {
       node.style.pointerEvents = "none"; node.classList.toggle("ed-selected", isSelB(i));
       return;
     }
@@ -1882,7 +2038,7 @@ async function renderLayers(main, id, kind) {
     if (typeof placeFrame === "function") placeFrame();
     if (sel) {
       const b = sel.type === "block" ? L.text.blocks[sel.i] : null;
-      tab = b ? (b.kind === "image" || b.kind === "video" ? "media" : b.kind === "shape" ? "shapes" : b.kind === "widget" ? "widgets" : "text") : sel.type === "ticker" ? "text" : sel.type;
+      tab = b ? (b.bgl ? "backgrounds" : b.kind === "image" || b.kind === "video" ? "media" : b.kind === "shape" ? "shapes" : b.kind === "widget" ? "widgets" : "text") : sel.type === "ticker" ? "text" : sel.type;
     }
     drawToolbar(); drawSide();
     if (!keepTimeline) drawTimeline();
@@ -1928,6 +2084,23 @@ async function renderLayers(main, id, kind) {
     L.text.blocks.forEach(x => { if (x.kind === "widget" && x.mediaId === m.id) { x.widget = r.widget; x.widgetName = r.name; } });
     delete wAsked[m.id]; delete wData[m.id];
     change(); drawToolbar(); drawSide(); toast("Widget saved.");
+  }
+  /** Crop a picture: only the part picked shows. Its box shrinks to that part, which stays where it was on the screen. */
+  async function cropPicture(b) {
+    const src = b.image && b.image.src;
+    if (!src) return;
+    const r = await cropDialog(src, b.crop);
+    if (!r) return;
+    const old = b.crop || [0, 0, 0, 0], ow = 1 - old[0] - old[2], oh = 1 - old[1] - old[3];
+    const wFull = (b.w || 30) / ow, hFull = b.h ? b.h / oh : wFull * r.nh / r.nw;
+    const c = r.crop, cw = 1 - c[0] - c[2], ch = 1 - c[1] - c[3];
+    if (typeof b.x === "number") { b.x = r2(b.x + wFull * (c[0] - old[0])); b.y = r2(b.y + hFull * (c[1] - old[1]) * ratio()); }
+    let w = wFull * cw, hh = hFull * ch;
+    if (w > 100) { hh *= 100 / w; w = 100; }
+    b.w = r2(Math.max(1, w)); b.h = r2(Math.max(0.5, hh));
+    if (c.every(v => !v)) delete b.crop; else b.crop = c;
+    change(); drawToolbar(); setTimeout(placeFrame, 60);
+    toast(b.crop ? "Cropped. Tap ✂ Crop again to change it or get the whole picture back." : "The whole picture is back.");
   }
   /** A video on the design (loops; muted unless Sound is on). */
   function addVideo(m) {
@@ -2000,9 +2173,10 @@ async function renderLayers(main, id, kind) {
    * Returns false if they'd rather keep it. keep = the block being locked (never removed).
    */
   async function oneBackground(keep) {
-    const old = L.text.blocks.filter(x => x.locked && x !== keep);
+    const scId = hasScenes() ? scenes()[sceneIdx(playhead)].id : 0;
+    const old = L.text.blocks.filter(x => (x.locked || x.bgl) && x !== keep && (!scId || x.sc === scId));
     if (!old.length) return true;
-    const name = old.map(x => x.kind === "shape" ? shapeLabel(x) : (x.image && x.image.name) || "Picture").join(", ");
+    const name = old.map(x => x.bgl ? "Background colour" : x.kind === "shape" ? shapeLabel(x) : (x.image && x.image.name) || "Picture").join(", ");
     if (!await confirmDlg("Replace the background?", "Only one background can be locked at the bottom. “" + name + "” will be removed and this one takes its place. You can still leave without saving to get it back.", "Replace")) return false;
     L.text.blocks = L.text.blocks.filter(x => !old.includes(x));
     return true;
@@ -2018,6 +2192,32 @@ async function renderLayers(main, id, kind) {
     toast("Background added and locked at the bottom: clicks go to what's on top. To change it, tap its 📌 bar in the timeline, then Unlock.");
   }
   function removeBlock(i) { L.text.blocks.splice(i, 1); sel = null; change(); select(null); }
+  // ---------- Backgrounds tab: a solid colour or a colour mix filling the screen (with slides: the slide being shown) ----------
+  // A template's own full-screen colour counts as the background too (it's changed, not covered by a new one).
+  const fullRect = x => x.kind === "shape" && (x.shape || "square") === "square" && typeof x.x === "number" && Math.abs(x.x) <= 1 && Math.abs(x.y) <= 1
+    && x.w >= 99 && x.h >= 100 / ratio() - 1 && !x.rot && !x.quad && !x.above && !x.sw;
+  const bgBlock = () => {
+    const scId = hasScenes() ? scenes()[sceneIdx(playhead)].id : 0, mine = x => !scId || x.sc === scId;
+    return L.text.blocks.find(x => x.bgl && mine(x)) || L.text.blocks.find(x => fullRect(x) && mine(x)) || null;
+  };
+  async function setBackground(spec) {
+    let b = bgBlock();
+    if (!b) {
+      if (!await oneBackground()) return;
+      addBlock({ kind: "shape", shape: "square", text: "", x: 0, y: 0, w: 100, h: r2(100 / ratio()), fill: "#000000", fillOpacity: 100, stroke: "#ffffff", sw: 0, rot: 0,
+        bgOpacity: 0, fx: "none", bold: false, above: false, bgl: true });
+      b = L.text.blocks.pop();
+      L.text.blocks.unshift(b);
+    }
+    if (spec.grad) b.grad = cloneG(spec.grad);
+    else { delete b.grad; b.fill = spec.fill; }
+    b.fillOpacity = 100; b.bgl = true;
+    sel = null; change(); select(null);
+  }
+  function removeBackground() {
+    const b = bgBlock();
+    if (b) { L.text.blocks.splice(L.text.blocks.indexOf(b), 1); sel = null; change(); select(null); }
+  }
 
   // ---------- stacking (what's over / under what) ----------
   // Bottom to top: pictures/text under Specials (list order), the Specials panel, pictures/text over it (list order), ticker, effects.
@@ -2027,13 +2227,13 @@ async function renderLayers(main, id, kind) {
   const specialsRect = () => { const p = pvOverlay.querySelector(".so-specials"); return p && p.style.display !== "none" ? p.getBoundingClientRect() : null; };
   /** The stack as a list, bottom first: blocks and "S" for the Specials panel. */
   const stack = () => {
-    const under = L.text.blocks.filter(x => !x.above && !x.locked), over = L.text.blocks.filter(x => x.above && !x.locked);
+    const under = L.text.blocks.filter(x => !x.above && !x.locked && !x.bgl), over = L.text.blocks.filter(x => x.above && !x.locked && !x.bgl);
     return hasSpecials() ? [...under, "S", ...over] : [...under, ...over];
   };
   /** Rebuilds the blocks list (and each block's "above") from a stack order. */
   function setStack(st) {
     const s = st.indexOf("S");
-    L.text.blocks = [...L.text.blocks.filter(x => x.locked), ...st.filter(x => x !== "S")];
+    L.text.blocks = [...L.text.blocks.filter(x => x.locked || x.bgl), ...st.filter(x => x !== "S")];
     L.text.blocks.forEach(x => { x.above = s >= 0 && st.indexOf(x) > s; });
   }
   /** Moves the selected item: "front" / "back" all the way, "up" / "down" past the next thing it overlaps. */
@@ -2274,7 +2474,7 @@ async function renderLayers(main, id, kind) {
         b.w = Math.round(clampN(iw0 * (dx ? (k !== 1 ? k : fx) : 1), 1, 100) * 100) / 100;
         b.h = Math.round(clampN(ih0 * (dy ? (k !== 1 ? k : fy) : 1), 0.5, 400) * 100) / 100;
         node.style.width = b.w + "em"; node.style.height = b.h + "em"; node.classList.add("so-hfix");
-        const im = node.querySelector("img"); if (im) { im.style.height = "100%"; im.style.objectFit = "fill"; }
+        const im = node.querySelector("img"); if (im && !b.crop) { im.style.height = "100%"; im.style.objectFit = "fill"; }
       } else if (b.kind === "text" && loose && dx) {
         // Text: Shift + corner sets the height (text size) and how wide the letters are; Shift + side only how wide.
         const fv = dy ? fy : 1;
@@ -3029,7 +3229,19 @@ async function renderLayers(main, id, kind) {
 
   // ---------- spacing (letter spacing sideways, line spacing up and down) ----------
   // For the whole text, or only the part highlighted in the "Selected text" box.
-  let spacingOpen = false, textBox = null, curveOpen = false;
+  let spacingOpen = false, textBox = null, curveOpen = false, gradOpen = false;
+  // ---------- colour mix (gradient) for a text's letters or a shape's inside ----------
+  function gradPanel(b) {
+    const on = !!b.grad;
+    const pick = g => { b.grad = g; if (b.kind === "shape" && !b.fillOpacity) b.fillOpacity = 100; change(); drawToolbar(); };
+    return h("div", { class: "cv-panel" },
+      h("div", { class: "cv-row" },
+        h("button", { type: "button", class: "small" + (on ? "" : " on"), onclick: () => { if (on) { delete b.grad; change(); drawToolbar(); } } }, "■ One colour"),
+        h("button", { type: "button", class: "small" + (on ? " on" : ""), onclick: () => { if (!on) pick(startGrad(b.kind === "text" ? b.color : b.fill)); } }, "🌈 Colour mix"),
+        h("span", { class: "small muted" }, "Ready-made:"), gradSwatches(pick, b.grad)),
+      on ? gradEditor(b.grad, () => change()) : null,
+      on && b.kind === "text" ? h("p", { class: "small muted", style: "margin:0" }, "Parts of the text given their own colour keep it. Curved text gets the mix letter by letter.") : null);
+  }
   // ---------- text on a circle (b.curve: -100..100, how much of a full circle; + letters outside, - inside) ----------
   function curvePanel(b) {
     const val = h("strong", { class: "cv-val" });
@@ -3317,13 +3529,16 @@ async function renderLayers(main, id, kind) {
           h("textarea", { rows: 2, maxlength: 600, oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); } }, b.text)),
         ...sizeBtns(b),
         colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Color"),
+        h("button", { type: "button", class: "small" + (gradOpen || b.grad ? " on" : ""), title: "Mix several colours across the letters", onclick: () => { gradOpen = !gradOpen; drawToolbar(); } }, "🌈 Colour mix"),
         delBtn,
-        h("span", { class: "small muted" }, "Drag it on the screen to move it.")];
+        h("span", { class: "small muted" }, "Drag it on the screen to move it."),
+        gradOpen ? gradPanel(b) : null];
     }
     if (b.kind === "image") {
       return [h("strong", { class: "small" }, "🖼 Picture"), ...sizeBtns(b),
         h("button", { type: "button", class: "small", title: "Turn a quarter to the right", onclick: () => turnSel(90) }, "↻ Turn"),
-        h("button", { type: "button", class: "small" + (b.fh ? " on" : ""), title: "Mirror it sideways", onclick: () => flipSel("h") }, "⇋ Flip"), delBtn,
+        h("button", { type: "button", class: "small" + (b.fh ? " on" : ""), title: "Mirror it sideways", onclick: () => flipSel("h") }, "⇋ Flip"),
+        h("button", { type: "button", class: "small" + (b.crop ? " on" : ""), title: "Keep only part of the picture", onclick: () => cropPicture(b) }, "✂ Crop"), delBtn,
         h("span", { class: "small muted" }, "To swap it, tap another picture in the Media tab. Drag it on the screen to move it.")];
     }
     const name = b.kind === "video" ? "🎬 Video" : b.kind === "widget" ? "🧩 " + widgetLabel(b) : b.kind === "shape" ? "◆ " + shapeLabel(b) : "Item";
@@ -3404,10 +3619,12 @@ async function renderLayers(main, id, kind) {
           h("label", { class: "tb-num", title: "Width in % of the screen (0 = fit the text)" }, "Width", h("input", { type: "number", min: 0, max: 100, step: 1, value: b.w || 0,
             oninput: upd(e => { b.w = clampN(Number(e.target.value) || 0, 0, 100); }) })),
           tbBtn("↔↕ Spacing & thickness", spacingOpen, () => { spacingOpen = !spacingOpen; drawToolbar(); }, "Letter spacing (sideways), line spacing (up and down) and thickness (thin to heavy)"));
+        kids.push(tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours across the letters (a gradient)"));
         kids.push(...turnTools(b, true),
           tbBtn("◠ Curve", curveOpen || !!b.curve, () => { curveOpen = !curveOpen; drawToolbar(); }, "Bend the words round a circle: the letters on the outside (an arch) or the inside (a smile), up to all the way round"));
         if (spacingOpen) kids.push(spacingPanel(b));
         if (curveOpen) kids.push(curvePanel(b));
+        if (gradOpen) kids.push(gradPanel(b));
       } else if (b.kind === "video") {
         kids.push(h("strong", { class: "small" }, "🎬 " + ((b.image && b.image.name) || "Video")),
           h("select", { title: "How the video fills its box", onchange: upd(e => { b.fit = e.target.value; }) },
@@ -3429,14 +3646,26 @@ async function renderLayers(main, id, kind) {
           h("label", { class: "tb-num", title: "How see-through the inside is (0 = no inside, only the border)" }, "", h("input", { type: "range", min: 0, max: 100, value: b.fillOpacity, style: "width:70px", oninput: upd(e => { b.fillOpacity = Number(e.target.value); }) })),
           colorIn(b.stroke, v => { b.stroke = v; if (!b.sw) { b.sw = 0.4; drawToolbar(); } change(); drawSide(); }, "Border"),
           h("label", { class: "tb-num", title: "Border thickness" }, "Thickness", h("input", { type: "range", min: 0, max: 3, step: 0.05, value: b.sw || 0, style: "width:90px", oninput: upd(e => { b.sw = Number(e.target.value); }) })),
-          ...turnTools(b, true));
+          ...turnTools(b, true),
+          SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4] ? null : tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours inside the shape (a gradient)"));
+        if (gradOpen && !(SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4])) kids.push(gradPanel(b));
       } else {
         kids.push(h("strong", { class: "small" }, "Picture"),
           h("label", { class: "tb-num", title: "Width in % of the screen" }, "Width", h("input", { type: "range", min: 3, max: 100, value: b.w || 30, style: "width:120px",
             oninput: upd(e => { b.w = Number(e.target.value); }) })),
           colorIn(b.bg, v => { b.bg = v; if (!b.bgOpacity) { b.bgOpacity = 100; drawToolbar(); } change(); }, "Frame"),
           h("label", { class: "tb-num" }, "", h("input", { type: "range", min: 0, max: 100, value: b.bgOpacity, style: "width:70px", title: "Frame opacity", oninput: upd(e => { b.bgOpacity = Number(e.target.value); }) })),
+          tbBtn("✂ Crop", !!b.crop, () => cropPicture(b), "Keep only part of the picture"),
           ...turnTools(b, true));
+      }
+      if (b.bgl) {
+        kids.length = 0;
+        kids.push(h("strong", { class: "small" }, "🎨 Background"),
+          h("span", { class: "small muted" }, "It stays under everything. Change it in the Backgrounds tab."),
+          h("button", { type: "button", class: "small primary", onclick: () => { tab = "backgrounds"; drawSide(); } }, "Open Backgrounds"),
+          h("button", { type: "button", class: "small danger", onclick: () => removeBlock(i) }, "Delete"));
+        toolbar.replaceChildren(...kids);
+        return;
       }
       if (b.locked) {
         kids.length = 0;
@@ -3510,8 +3739,8 @@ async function renderLayers(main, id, kind) {
   }
 
   // ---------- side panel ----------
-  const TABS = SIMPLE ? [["templates", "Templates"], ["media", "Media"], ["ticker", "Ticker"], ["effects", "Effects"]]
-    : [["templates", "Templates"], ["ai", "✨ AI"], ["media", "Media"], ["shapes", "Shapes"], ["widgets", "Widgets"], ["text", "Text"], ["specials", "Specials"], ["effects", "Effects"], ["video", "Scheduled Backgrounds"]];
+  const TABS = SIMPLE ? [["templates", "Templates"], ["media", "Media"], ["backgrounds", "Backgrounds"], ["ticker", "Ticker"], ["effects", "Effects"]]
+    : [["templates", "Templates"], ["ai", "✨ AI"], ["media", "Media"], ["backgrounds", "Backgrounds"], ["shapes", "Shapes"], ["widgets", "Widgets"], ["text", "Text"], ["specials", "Specials"], ["effects", "Effects"], ["video", "Scheduled Backgrounds"]];
   let simpleTab = "templates";
   let chainNext = true;
   // Effect for pictures when none is selected: applied to every picture in the design and to the ones added next.
@@ -3805,6 +4034,30 @@ async function renderLayers(main, id, kind) {
           const r = await widgetDialog(type, null, { stay: true });
           if (r) { media.unshift(r); addWidget(r); toast("Widget made and placed on the screen."); }
         } }, T.icon + " " + T.name))));
+    } else if (tab === "backgrounds") {
+      const bgb = bgBlock();
+      // (a template's own background becomes a Backgrounds-tab one once it's changed here)
+      const bgChanged = () => { bgb.bgl = true; change(); };
+      kids.push(h("p", { class: "small muted" }, "A background fills the whole screen, behind everything else. " + (hasScenes() ? "Each slide can have its own: this one is for the slide being shown. " : "") + "Pick one below, or make your own."));
+      if (bgb) {
+        const mixed = !!bgb.grad;
+        kids.push(h("div", { class: "sub-item" },
+          h("div", { class: "layer-head" }, h("strong", { class: "small" }, "🎨 " + (hasScenes() ? "This slide's background" : "This design's background")),
+            h("button", { type: "button", class: "small danger", onclick: removeBackground }, "Remove")),
+          h("div", { class: "ge-row" },
+            h("button", { type: "button", class: "small" + (mixed ? "" : " on"), onclick: () => { if (mixed) { bgb.fill = bgb.grad.stops[0][0]; delete bgb.grad; bgChanged(); drawSide(); } } }, "■ One colour"),
+            h("button", { type: "button", class: "small" + (mixed ? " on" : ""), onclick: () => { if (!mixed) { bgb.grad = lin(135, [[bgb.fill || "#2563eb", 0], ["#7c3aed", 100]]); bgChanged(); drawSide(); } } }, "🌈 Colour mix")),
+          mixed ? gradEditor(bgb.grad, () => bgChanged())
+            : h("div", {}, h("div", { class: "ge-row" }, colorIn(bgb.fill || "#000000", v => { bgb.fill = v; bgChanged(); }, "Colour")),
+              h("div", { class: "ge-palette" }, PALETTE.map(c => h("button", { type: "button", class: "ge-sw" + (c === bgb.fill ? " on" : ""), title: c, "aria-label": c, style: "background:" + c, onclick: () => { bgb.fill = c; bgChanged(); drawSide(); } }))))));
+      }
+      kids.push(h("div", { class: "small muted ed-cat" }, "Solid colours"),
+        h("div", { class: "bg-grid" }, SOLID_BGS.map(c => h("button", { type: "button", class: "bg-tile", title: c, "aria-label": "Background " + c, style: "background:" + c, onclick: () => setBackground({ fill: c }) }))),
+        h("div", { class: "small muted ed-cat" }, "Colour mixes"),
+        h("div", { class: "bg-grid" }, GRADIENTS.map(([name, g]) => h("button", { type: "button", class: "bg-tile", title: name, "aria-label": name, style: "background-image:" + SignageOverlay.gradCss(g), onclick: () => setBackground({ grad: g }) },
+          h("span", {}, name)))),
+        bgb ? null : h("button", { type: "button", class: "small", style: "margin-top:.6rem", onclick: () => setBackground({ grad: lin(135, [["#2563eb", 0], ["#7c3aed", 100]]) }) }, "🌈 Make my own colour mix"),
+        h("p", { class: "small muted", style: "margin-top:.6rem" }, "For a photo behind everything, use Media → Backgrounds."));
     } else if (tab === "shapes") {
       const b = isSel("block") && L.text.blocks[sel.i].kind === "shape" ? L.text.blocks[sel.i] : null;
       if (b) {

@@ -28,6 +28,22 @@ function cleanQuad(q) {
   const plain = [0, 0, 1, 0, 1, 1, 0, 1];
   return v.every((n, i) => Math.abs(n - plain[i]) < 0.0005) ? null : v;
 }
+/** Colour mix (gradient) for shapes and text: straight (an angle) or round, 2 to 8 colours at 0..100 %. */
+function cleanGrad(g) {
+  if (!g || typeof g !== "object" || !Array.isArray(g.stops)) return null;
+  const stops = g.stops.filter(x => Array.isArray(x) && /^#[0-9a-fA-F]{6}$/.test(String(x[0])))
+    .slice(0, 8).map(x => [String(x[0]).toLowerCase(), Math.round(Math.max(0, Math.min(100, Number(x[1]) || 0)) * 10) / 10]);
+  if (stops.length < 2) return null;
+  const radial = g.type === "radial";
+  return { type: radial ? "radial" : "linear", angle: radial ? 0 : ((Math.round(Number(g.angle) || 0) % 360) + 360) % 360, stops };
+}
+/** Cropped picture: [left, top, right, bottom] cut off, fractions of the picture (at least 5 % of it stays). */
+function cleanCrop(c) {
+  if (!Array.isArray(c) || c.length !== 4) return null;
+  const v = c.map(n => Math.round(Math.max(0, Math.min(0.95, Number(n) || 0)) * 10000) / 10000);
+  if (v[0] + v[2] > 0.95 || v[1] + v[3] > 0.95 || v.every(n => !n)) return null;
+  return v;
+}
 const CUSTOM_FONT = /^c:\d{1,9}$/;
 const FONTS = ["sans", "serif", "condensed", "mono", "script", "anton", "bebas", "oswald", "archivo", "slab", "abril", "bungee", "titan", "luckiest", "bangers", "righteous", "lobster", "pacifico", "marker"];
 // (several scenes can share one design, so a little more room than one screenful needs)
@@ -219,6 +235,12 @@ function sanitizeLayers(input, checkImage) {
       // Text on a circle: -100..100 = how much of a full circle it goes round (+ letters outside, - inside).
       ...(kind === "text" && Math.round(Number(b.curve)) ? { curve: Math.max(-100, Math.min(100, Math.round(Number(b.curve)))) } : {}),
       ...((kind === "image" || kind === "shape") && b.fv === true ? { fv: true } : {}),
+      // Colour mix (gradient) for a shape's inside or a text's letters.
+      ...((kind === "shape" || kind === "text") && cleanGrad(b.grad) ? { grad: cleanGrad(b.grad) } : {}),
+      // Cropped picture (only with its own height, which the designer sets when cropping).
+      ...(kind === "image" && Number(b.h) > 0 && cleanCrop(b.crop) ? { crop: cleanCrop(b.crop) } : {}),
+      // A background made in Design → Backgrounds (a full-screen rectangle at the bottom).
+      ...(kind === "shape" && b.bgl === true ? { bgl: true } : {}),
       // Widgets: their box's height (in % of the screen width, like w).
       ...(kind === "widget" ? { h: numf(b.h, 2, 100, 17) } : {}),
       // Videos: their box (h in % of the screen width, like w), how they fill it, and sound (TV only; one video at a time).

@@ -105,11 +105,13 @@
   }
   function shapeSvg(b) {
     var sh = SHAPES[b.shape] || SHAPES.square;
-    var fill = sh[4] ? "none" : rgba(b.fill || "#dc2626", b.fillOpacity === undefined ? 100 : b.fillOpacity);
+    var op = b.fillOpacity === undefined ? 100 : b.fillOpacity;
+    var gg = !sh[4] && gradOn(b.grad) ? gradSvg(b.grad, op) : null;
+    var fill = sh[4] ? "none" : gg ? "url(#" + gg[1] + ")" : rgba(b.fill || "#dc2626", op);
     var sw = b.sw || (sh[4] ? 0.6 : 0);
     // The border keeps its thickness (in % of the screen width) however the shape is stretched.
     var rot = turnOf(b) ? "transform:" + turnOf(b) + ";" : "";
-    return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="display:block;width:100%;height:100%;overflow:visible;' + rot + '">' +
+    return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="display:block;width:100%;height:100%;overflow:visible;' + rot + '">' + (gg ? gg[0] : "") +
       '<g fill="' + fill + '" stroke="' + (sw ? b.stroke || "#ffffff" : "none") + '" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" style="stroke-width:' + sw + 'em">' +
       sh[1].replace(/\/>/g, ' vector-effect="non-scaling-stroke"/>') + '</g></svg>';
   }
@@ -137,7 +139,7 @@
     var turn = turnOf(b);
     var W = t.offsetWidth, H = t.offsetHeight;
     if (!quadOn(b) || !W || !H) {
-      if (b.kind === "image" && t.querySelector("img")) child = t.querySelector("img");
+      if (b.kind === "image" && t.querySelector("img")) child = t.querySelector(".so-crop") || t.querySelector("img");
       child.style.transformOrigin = ""; child.style.transform = turn;
       return;
     }
@@ -202,6 +204,7 @@
       inner.style.fontSize = o.z + "em"; inner.style.fontWeight = String(o.wt); inner.style.fontFamily = o.fam;
       inner.style.lineHeight = String(lh);
       if (o.col) inner.style.color = o.col;
+      else if (gradOn(b.grad)) inner.style.color = gradColorAt(b.grad, L ? (o.at + o.w / 2) / L * 100 : 0);
       d.appendChild(inner); box.appendChild(d);
     });
   }
@@ -230,6 +233,56 @@
   function rgba(hex, opacity) {
     var n = parseInt(String(hex || "#000000").slice(1), 16);
     return "rgba(" + (n >> 16 & 255) + "," + (n >> 8 & 255) + "," + (n & 255) + "," + (opacity / 100) + ")";
+  }
+  // Colour mixes (gradients): g = { type: "linear" | "radial", angle: degrees (0 = up, 90 = to the right, like CSS),
+  // stops: [[colour, 0..100 %], …] }. Used for shapes (backgrounds are full-screen rectangles) and text.
+  function hex6(c) { return /^#[0-9a-f]{6}$/i.test(String(c)) ? String(c) : "#000000"; }
+  function gradStops(g) {
+    return ((g && g.stops) || []).filter(function (x) { return x && x.length >= 2; })
+      .map(function (x) { return [hex6(x[0]), Math.max(0, Math.min(100, Number(x[1]) || 0))]; })
+      .sort(function (a, c) { return a[1] - c[1]; });
+  }
+  function gradOn(g) { return gradStops(g).length >= 2; }
+  function gradCss(g, opacity) {
+    var op = opacity === undefined ? 100 : opacity;
+    var list = gradStops(g).map(function (x) { return (op < 100 ? rgba(x[0], op) : x[0]) + " " + x[1] + "%"; }).join(", ");
+    return g.type === "radial" ? "radial-gradient(ellipse at center, " + list + ")" : "linear-gradient(" + (Number(g.angle) || 0) + "deg, " + list + ")";
+  }
+  /** The colour at p % along a gradient (curved text: each letter gets its own colour). */
+  function gradColorAt(g, p) {
+    var st = gradStops(g), i = 0;
+    if (p <= st[0][1]) return st[0][0];
+    if (p >= st[st.length - 1][1]) return st[st.length - 1][0];
+    while (i < st.length - 2 && p > st[i + 1][1]) i++;
+    var a = st[i], z = st[i + 1], k = z[1] > a[1] ? (p - a[1]) / (z[1] - a[1]) : 0;
+    var na = parseInt(a[0].slice(1), 16), nz = parseInt(z[0].slice(1), 16), out = 0;
+    [16, 8, 0].forEach(function (sh) { out += Math.round((na >> sh & 255) + ((nz >> sh & 255) - (na >> sh & 255)) * k) << sh; });
+    return "#" + (0x1000000 + out).toString(16).slice(1);
+  }
+  var gradN = 0;
+  /** SVG gradient for a shape's inside: [the <defs> markup, its id]. Same angle rule as CSS, in the shape's own box. */
+  function gradSvg(g, opacity) {
+    var id = "so-g" + (++gradN), op = (opacity === undefined ? 100 : opacity) / 100;
+    var st = gradStops(g).map(function (x) { return '<stop offset="' + x[1] + '%" stop-color="' + x[0] + '" stop-opacity="' + op + '"/>'; }).join("");
+    if (g.type === "radial") return ['<defs><radialGradient id="' + id + '" cx="0.5" cy="0.5" r="0.7071">' + st + "</radialGradient></defs>", id];
+    var a = (Number(g.angle) || 0) * Math.PI / 180, dx = Math.sin(a) / 2, dy = -Math.cos(a) / 2, n = function (v) { return (Math.round(v * 10000) / 10000).toString(); };
+    return ['<defs><linearGradient id="' + id + '" x1="' + n(0.5 - dx) + '" y1="' + n(0.5 - dy) + '" x2="' + n(0.5 + dx) + '" y2="' + n(0.5 + dy) + '">' + st + "</linearGradient></defs>", id];
+  }
+  /** A cropped picture: [left, top, right, bottom] cut off, as fractions of the picture (needs its own height, b.h). */
+  function cropOf(b) {
+    var c = b && b.kind === "image" && b.h && b.crop;
+    if (!c || c.length !== 4) return null;
+    var v = c.map(function (x) { return Math.max(0, Math.min(0.95, Number(x) || 0)); });
+    if (v[0] + v[2] > 0.95 || v[1] + v[3] > 0.95 || !(v[0] || v[1] || v[2] || v[3])) return null;
+    return v;
+  }
+  /** Text in a colour mix: the words show the gradient (parts given their own colour keep it). */
+  function gradText(t, b) {
+    if (t.querySelector(".so-curve")) return; // curved text: each letter gets its colour from the mix (curveLetters)
+    var s = el("span", "so-gradtext");
+    while (t.firstChild) s.appendChild(t.firstChild);
+    s.style.backgroundImage = gradCss(b.grad);
+    t.appendChild(s);
   }
   function hm(s) { var p = /^(\d\d):(\d\d)$/.exec(s || ""); return p ? +p[1] * 60 + +p[2] : null; }
 
@@ -352,10 +405,12 @@
 
   function textFx(t, b) {
     var c = b.fxColor || "#facc15", img = t.querySelector("img") || t.querySelector("svg"), k = shadowScale(b);
+    // Shadows and glows go round a cropped picture's box, and round text in a colour mix (a text shadow would cover the mix).
+    var glowOn = t.querySelector(".so-crop") || img || t.querySelector(".so-gradtext");
     t.className += " so-fx-" + b.fx;
     if (b.fx === "glow" || b.fx === "neon" || b.fx === "shadow") {
-      if (img) {
-        img.style.filter = b.fx === "shadow" ? "drop-shadow(.4em .4em .35em " + c + ")"
+      if (glowOn) {
+        glowOn.style.filter = b.fx === "shadow" ? "drop-shadow(.4em .4em .35em " + c + ")"
           : b.fx === "glow" ? "drop-shadow(0 0 .3em " + c + ") drop-shadow(0 0 .8em " + c + ")"
           : "drop-shadow(0 0 .15em #fff) drop-shadow(0 0 .4em " + c + ") drop-shadow(0 0 1em " + c + ")";
       } else {
@@ -374,7 +429,7 @@
       inner.style.backgroundImage = "linear-gradient(110deg, " + col + " 42%, " + c + " 50%, " + col + " 58%)";
       inner.style.filter = "drop-shadow(0 " + em(.06, k) + " " + em(.15, k) + " rgba(0,0,0,.55))";
     }
-    if (b.fx === "shine" && img && img.src) {
+    if (b.fx === "shine" && img && img.src && !t.querySelector(".so-crop")) {
       // The light band stays inside the picture (not over its see-through parts).
       var m = "url(\"" + String(img.src).replace(/"/g, "%22") + "\")";
       inner.style.webkitMaskImage = m; inner.style.maskImage = m;
@@ -555,10 +610,17 @@
           t.className += " so-image";
           var im = el("img");
           im.src = src; im.alt = "";
-          t.appendChild(im);
+          var crop = cropOf(b);
+          if (crop) {
+            // Only the chosen part shows: the whole picture sits in a box that cuts off the rest.
+            var cw = 1 - crop[0] - crop[2], chh = 1 - crop[1] - crop[3], cb = el("div", "so-crop");
+            im.style.width = (100 / cw) + "%"; im.style.height = (100 / chh) + "%";
+            im.style.left = (-crop[0] / cw * 100) + "%"; im.style.top = (-crop[1] / chh * 100) + "%";
+            cb.appendChild(im); t.appendChild(cb);
+          } else t.appendChild(im);
           t.style.width = (b.w || 30) + "em";
           // Stretched: its own height too (the picture fills the box, not keeping its shape).
-          if (b.h) { t.style.height = b.h + "em"; t.className += " so-hfix"; im.style.height = "100%"; im.style.objectFit = "fill"; }
+          if (b.h) { t.style.height = b.h + "em"; t.className += " so-hfix"; if (!crop) im.style.height = "100%"; im.style.objectFit = "fill"; }
         } else {
           fillText(t, b);
           if (b.curve) watchCurve(t, b, cleanups);
@@ -568,6 +630,7 @@
           if (b.italic) t.style.fontStyle = "italic";
           t.style.fontFamily = fontStack(b.font);
           t.style.color = b.color;
+          if (gradOn(b.grad)) gradText(t, b);
           // Width is in % of the screen; this element's em is its own font size, so divide by it.
           if (b.w) { t.style.width = (b.w / (b.fs || SIZE[b.size] || SIZE.m)) + "em"; t.style.maxWidth = "none"; }
         }
@@ -578,7 +641,7 @@
         t.style.background = rgba(b.bg, b.bgOpacity || 0);
         // A turned or mirrored picture: the picture (and its frame colour) turn inside its box.
         if (b.kind === "image" && turnOf(b) && !quadOn(b) && t.querySelector("img")) {
-          var tc = t.querySelector("img");
+          var tc = t.querySelector(".so-crop") || t.querySelector("img");
           tc.style.transform = turnOf(b);
           if (b.bgOpacity) { tc.style.background = t.style.background; t.style.background = ""; }
         }
@@ -1831,5 +1894,5 @@
     return function () { cancelAnimationFrame(raf); global.removeEventListener("resize", onResize); if (ro) ro.disconnect(); };
   }
 
-  global.SignageOverlay = { fillText: fillText, curveLetters: curveLetters, applyWarp: applyWarp, turnOf: turnOf, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg };
+  global.SignageOverlay = { fillText: fillText, curveLetters: curveLetters, applyWarp: applyWarp, turnOf: turnOf, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg, gradCss: gradCss, gradOn: gradOn, cropOf: cropOf };
 })(window);
