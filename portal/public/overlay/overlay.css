@@ -113,6 +113,10 @@
 .so-warp { display: block; padding: .25em .5em; border-radius: .15em; }
 /* Text in a colour mix (gradient): the mix shows through the letters. */
 .so-gradtext { display: inline-block; -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* Contour on text in a colour mix: a see-through copy behind the letters carries the outline. */
+.so-olwrap { position: relative; display: inline-block; }
+.so-olback { position: absolute; left: 0; top: 0; right: 0; bottom: 0; color: transparent; }
+.so-olwrap > .so-gradtext { position: relative; }
 /* A cropped picture: the box cuts off everything but the chosen part. */
 .so-crop { position: relative; overflow: hidden; width: 100%; height: 100%; }
 .so-crop img { position: absolute; max-width: none; display: block; }

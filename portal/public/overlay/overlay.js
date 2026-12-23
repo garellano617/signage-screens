@@ -355,6 +355,44 @@
   // Huge blurs get drawn at low resolution by TV graphics chips and look blocky around the letters.
   function shadowScale(b) { var fs = b.fs || SIZE[b.size] || SIZE.m; return Math.min(1, 6 / fs); }
   function em(v, k) { return Math.round(v * k * 1000) / 1000 + "em"; }
+  /**
+   * Can this browser draw a text outline outside the letters (paint-order on page text)? Chrome 123+, Firefox, Safari.
+   * Older TV browsers get a ring of sharp shadows instead (looks the same for thin and medium contours).
+   */
+  var OUTLINE_OK = null;
+  function outlineOk() {
+    if (OUTLINE_OK !== null) return OUTLINE_OK;
+    var ua = (global.navigator && navigator.userAgent) || "", ch = /Chrom(?:e|ium)\/(\d+)/.exec(ua);
+    OUTLINE_OK = ch ? +ch[1] >= 123 : /Firefox\//.test(ua) || (/AppleWebKit/.test(ua) && /Version\/(\d+)/.test(ua) && +/Version\/(\d+)/.exec(ua)[1] >= 13);
+    return OUTLINE_OK;
+  }
+  /** A contour round a text's letters (b.ol thickness in em of the letters' size, b.olc colour), to make it stand out. */
+  function textOutline(t, b) {
+    var w = Number(b.ol) || 0;
+    if (w <= 0) return;
+    var c = b.olc || "#000000";
+    // Text in a colour mix: the mix is painted under the letters' outline, so the contour goes on a copy just behind them.
+    var g = t.querySelector(".so-gradtext");
+    if (g) {
+      var box = el("span", "so-olwrap"), back = g.cloneNode(true);
+      back.className = "so-olback"; back.setAttribute("aria-hidden", "true"); back.style.backgroundImage = "";
+      g.parentNode.insertBefore(box, g);
+      box.appendChild(back); box.appendChild(g);
+      t.className += " so-outlined";
+      t = back;
+    }
+    if (outlineOk()) {
+      // The stroke is drawn half inside, half outside the letters; the letters are painted over the inside half.
+      t.style.webkitTextStroke = em(w * 2, 1) + " " + c;
+      t.style.paintOrder = "stroke fill";
+      t.className += " so-outlined";
+      return;
+    }
+    var ring = [], n = w > 0.08 ? 24 : 16;
+    for (var i = 0; i < n; i++) { var a = i / n * Math.PI * 2; ring.push(em(Math.cos(a) * w, 1) + " " + em(Math.sin(a) * w, 1) + " 0 " + c); }
+    t.style.textShadow = ring.join(", ");
+    t.setAttribute("data-ol", t.style.textShadow);
+  }
 
   /** Glow, neon, shadow, shine or grow on a text or picture block (b.fx, colored b.fxColor). */
   /**
@@ -444,9 +482,10 @@
           : b.fx === "glow" ? "drop-shadow(0 0 .3em " + c + ") drop-shadow(0 0 .8em " + c + ")"
           : "drop-shadow(0 0 .15em #fff) drop-shadow(0 0 .4em " + c + ") drop-shadow(0 0 1em " + c + ")";
       } else {
-        t.style.textShadow = b.fx === "shadow" ? em(.06, k) + " " + em(.06, k) + " 0 " + c + ", " + em(.1, k) + " " + em(.12, k) + " " + em(.3, k) + " rgba(0,0,0,.6)"
+        var olRing = t.getAttribute("data-ol");
+        t.style.textShadow = (olRing ? olRing + ", " : "") + (b.fx === "shadow" ? em(.06, k) + " " + em(.06, k) + " 0 " + c + ", " + em(.1, k) + " " + em(.12, k) + " " + em(.3, k) + " rgba(0,0,0,.6)"
           : b.fx === "glow" ? "0 0 " + em(.1, k) + " " + c + ", 0 0 " + em(.3, k) + " " + c + ", 0 0 " + em(.6, k) + " " + c
-          : "0 0 " + em(.04, k) + " #fff, 0 0 " + em(.1, k) + " " + c + ", 0 0 " + em(.25, k) + " " + c + ", 0 0 " + em(.5, k) + " " + c + ", 0 0 " + em(1, k) + " " + c;
+          : "0 0 " + em(.04, k) + " #fff, 0 0 " + em(.1, k) + " " + c + ", 0 0 " + em(.25, k) + " " + c + ", 0 0 " + em(.5, k) + " " + c + ", 0 0 " + em(1, k) + " " + c);
       }
       return;
     }
@@ -661,6 +700,7 @@
           t.style.fontFamily = fontStack(b.font);
           t.style.color = b.color;
           if (gradOn(b.grad)) gradText(t, b);
+          textOutline(t, b);
           // Width is in % of the screen; this element's em is its own font size, so divide by it.
           if (b.w) { t.style.width = (b.w / (b.fs || SIZE[b.size] || SIZE.m)) + "em"; t.style.maxWidth = "none"; }
         }
@@ -1924,5 +1964,5 @@
     return function () { cancelAnimationFrame(raf); global.removeEventListener("resize", onResize); if (ro) ro.disconnect(); };
   }
 
-  global.SignageOverlay = { fillText: fillText, curveLetters: curveLetters, applyWarp: applyWarp, turnOf: turnOf, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg, shapeDepth: shapeDepth, gradCss: gradCss, gradOn: gradOn, cropOf: cropOf };
+  global.SignageOverlay = { fillText: fillText, curveLetters: curveLetters, applyWarp: applyWarp, turnOf: turnOf, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg, shapeDepth: shapeDepth, textOutline: textOutline, gradCss: gradCss, gradOn: gradOn, cropOf: cropOf };
 })(window);

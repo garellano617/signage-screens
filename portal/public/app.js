@@ -1937,7 +1937,7 @@ async function renderLayers(main, id, kind) {
   }
   // ---- Linked styles: duplicated texts share their look (font, size, colours, effects), not their words or place ----
   let edLinkTold = false;
-  const LINK_KEYS = ["size", "fs", "font", "align", "bold", "italic", "wt", "color", "grad", "bg", "bgOpacity", "ls", "lh", "fx", "fxColor"];
+  const LINK_KEYS = ["size", "fs", "font", "align", "bold", "italic", "wt", "color", "grad", "bg", "bgOpacity", "ls", "lh", "fx", "fxColor", "ol", "olc"];
   const newLinkId = () => L.text.blocks.reduce((m, x) => Math.max(m, x.link || 0), 0) + 1;
   /** The other texts that share b's style (none if b is unlinked). */
   const linkMates = b => !b || b.kind !== "text" || !b.link || b.linkOff ? [] : L.text.blocks.filter(x => x !== b && x.kind === "text" && x.link === b.link && !x.linkOff);
@@ -2004,7 +2004,7 @@ async function renderLayers(main, id, kind) {
   }
   // The style: how it looks (font, size, colours, effects, how it comes in and goes out), not the words, picture or place.
   const STYLE_KEYS = {
-    text: ["size", "fs", "font", "align", "bold", "italic", "wt", "color", "bg", "bgOpacity", "ls", "lh"],
+    text: ["size", "fs", "font", "align", "bold", "italic", "wt", "color", "grad", "bg", "bgOpacity", "ls", "lh", "ol", "olc"],
     shape: ["fill", "fillOpacity", "stroke", "sw", "grad", "dp", "da", "dc"],
     any: ["fx", "fxColor", "enter", "exit", "td"]
   };
@@ -2039,9 +2039,9 @@ async function renderLayers(main, id, kind) {
   const TEXT_SWATCHES = ["#ffffff", "#000000", "#9ca3af", "#ef4444", "#f97316", "#facc15", "#22c55e", "#14b8a6", "#3b82f6", "#6366f1", "#a855f7", "#ec4899"];
   const isFull = () => document.documentElement.classList.contains("ed-full");
   const tStyle = h("div", { class: "ed-tstyle", hidden: true, role: "toolbar", "aria-label": "Text style" });
-  let tsFor = null, tsMix = false, tsLast = null, tsDepth = false;
+  let tsFor = null, tsMix = false, tsLast = null, tsDepth = false, tsOl = false;
   /** The colour-mix row starts closed for each new text. */
-  const tsTarget = b => { if (b !== tsLast) { tsLast = b; tsMix = false; tsDepth = false; } };
+  const tsTarget = b => { if (b !== tsLast) { tsLast = b; tsMix = false; tsDepth = false; tsOl = false; } };
   /** Font, size, colour swatches, any colour and colour mixes for a text (in the full-screen style bar and the right-click menu). */
   function styleBox(b) {
     tsTarget(b);
@@ -2067,10 +2067,12 @@ async function renderLayers(main, id, kind) {
         ...TEXT_SWATCHES.map(c => h("button", { type: "button", class: "ts-sw" + (!b.grad && cur === c ? " on" : ""), style: "background:" + c, "aria-label": "Colour " + c, title: c, "data-noi18n": "", onclick: () => setColor(c) })),
         h("label", { class: "ts-any", title: "Any colour" }, h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(cur) ? cur : "#ffffff", "aria-label": "Any colour",
           oninput: e => { b.color = e.target.value; delete b.grad; change(); }, onchange: () => again() }), "🎨"),
-        sb("🌈", tsMix || !!b.grad, () => { tsMix = !tsMix; again(); }, "Colour mix (a gradient)")),
+        sb("🌈", tsMix || !!b.grad, () => { tsMix = !tsMix; again(); }, "Colour mix (a gradient)"),
+        sb("🖍", tsOl || !!b.ol, () => { tsOl = !tsOl; again(); }, "Contour round the letters")),
       tsMix || b.grad ? h("div", { class: "ts-row ts-mix" },
         sb("■ One colour", !b.grad, () => { if (b.grad) { delete b.grad; change(); again(); } }),
-        gradSwatches(g => { b.grad = g; change(); again(); }, b.grad)) : null);
+        gradSwatches(g => { b.grad = g; change(); again(); }, b.grad)) : null,
+      tsOl || b.ol ? outlinePanel(b, again) : null);
     return el;
   }
   /** The full-screen bar for a shape: size, colour dots, any colour, colour mixes and depth. */
@@ -3567,6 +3569,24 @@ async function renderLayers(main, id, kind) {
       on && b.kind === "text" ? h("p", { class: "small muted", style: "margin:0" }, "Parts of the text given their own colour keep it. Curved text gets the mix letter by letter.") : null);
   }
   // ---------- depth (shapes): b.dp how far it reaches out, b.da which way (degrees), b.dc its colour ("" = darker shade) ----------
+  // ---------- contour round the letters (b.ol: thickness in em of the letters' size, b.olc: its colour) ----------
+  let olOpen = false;
+  const OL_SIZES = [["Off", 0], ["Thin", 0.03], ["Medium", 0.06], ["Thick", 0.1]];
+  function outlinePanel(b, redraw) {
+    redraw = redraw || drawToolbar;
+    const ol = Number(b.ol) || 0, olc = String(b.olc || "#000000").toLowerCase();
+    const val = h("strong", { class: "cv-val" }, ol ? Math.round(ol * 100) + "%" : "Off");
+    const setOl = (v, again) => { v = Math.round(clampN(v, 0, 0.2) * 100) / 100; if (v) { b.ol = v; if (!b.olc) b.olc = "#000000"; } else delete b.ol; val.textContent = v ? Math.round(v * 100) + "%" : "Off"; change(); if (again) redraw(); };
+    const setC = c => { b.olc = c; if (!b.ol) b.ol = 0.06; change(); redraw(); };
+    return h("div", { class: "cv-panel ol-panel" },
+      h("div", { class: "cv-row" }, h("span", { class: "small muted" }, "🖍 Contour"),
+        ...OL_SIZES.map(([l, v]) => h("button", { type: "button", class: "small" + (ol === v ? " on" : ""), onclick: () => setOl(v, true) }, l))),
+      h("div", { class: "cv-row" }, h("span", { class: "small muted" }, "Thickness"),
+        h("input", { type: "range", min: 0, max: 20, step: 1, value: Math.round(ol * 100), "aria-label": "Contour thickness", oninput: e => setOl(Number(e.target.value) / 100), onchange: () => redraw() }), val),
+      h("div", { class: "cv-row" }, h("span", { class: "small muted" }, "Colour"),
+        ...TEXT_SWATCHES.map(c => h("button", { type: "button", class: "ts-sw" + (ol && olc === c ? " on" : ""), style: "background:" + c, "aria-label": "Contour colour " + c, title: c, "data-noi18n": "", onclick: () => setC(c) })),
+        colorIn(/^#[0-9a-f]{6}$/i.test(olc) ? olc : "#000000", v => { b.olc = v; if (!b.ol) b.ol = 0.06; change(); }, "Any")));
+  }
   let depthOpen = false;
   const DEPTH_DIRS = [["↖", 315, "Up and left"], ["↑", 0, "Up"], ["↗", 45, "Up and right"], ["←", 270, "Left"], null, ["→", 90, "Right"], ["↙", 225, "Down and left"], ["↓", 180, "Down"], ["↘", 135, "Down and right"]];
   function depthPanel(b, redraw) {
@@ -3883,9 +3903,10 @@ async function renderLayers(main, id, kind) {
         ...sizeBtns(b),
         colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Color"),
         h("button", { type: "button", class: "small" + (gradOpen || b.grad ? " on" : ""), title: "Mix several colours across the letters", onclick: () => { gradOpen = !gradOpen; drawToolbar(); } }, "🌈 Colour mix"),
+        h("button", { type: "button", class: "small" + (olOpen || b.ol ? " on" : ""), title: "A coloured line round the letters, to make them stand out", onclick: () => { olOpen = !olOpen; drawToolbar(); } }, "🖍 Contour"),
         linkBtn(b), delBtn,
         h("span", { class: "small muted" }, "Drag it on the screen to move it."),
-        gradOpen ? gradPanel(b) : null];
+        gradOpen ? gradPanel(b) : null, olOpen ? outlinePanel(b) : null];
     }
     if (b.kind === "image") {
       return [h("strong", { class: "small" }, "🖼 Picture"), ...sizeBtns(b),
@@ -3988,11 +4009,13 @@ async function renderLayers(main, id, kind) {
           h("label", { class: "tb-num", title: "Width in % of the screen (0 = fit the text)" }, "Width", h("input", { type: "number", min: 0, max: 100, step: 1, value: b.w || 0,
             oninput: upd(e => { b.w = clampN(Number(e.target.value) || 0, 0, 100); }) })),
           tbBtn("↔↕ Spacing & thickness", spacingOpen, () => { spacingOpen = !spacingOpen; drawToolbar(); }, "Letter spacing (sideways), line spacing (up and down) and thickness (thin to heavy)"));
-        kids.push(tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours across the letters (a gradient)"), linkBtn(b));
+        kids.push(tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours across the letters (a gradient)"),
+          tbBtn("🖍 Contour", olOpen || !!b.ol, () => { olOpen = !olOpen; drawToolbar(); }, "A coloured line round the letters, to make them stand out: thickness and colour"), linkBtn(b));
         kids.push(...turnTools(b, true),
           tbBtn("◠ Curve", curveOpen || !!b.curve, () => { curveOpen = !curveOpen; drawToolbar(); }, "Bend the words round a circle: the letters on the outside (an arch) or the inside (a smile), up to all the way round"));
         if (spacingOpen) kids.push(spacingPanel(b));
         if (curveOpen) kids.push(curvePanel(b));
+        if (olOpen && !V2) kids.push(outlinePanel(b));
         if (gradOpen && !V2) kids.push(gradPanel(b));
       } else if (b.kind === "video") {
         kids.push(h("strong", { class: "small" }, "🎬 " + ((b.image && b.image.name) || "Video")),
@@ -4124,7 +4147,8 @@ async function renderLayers(main, id, kind) {
         } }, fontOpts(b.font || "sans")),
         ...sizeBtns, colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Colour"), mix,
         qb("B", !!b.bold, () => { b.bold = !b.bold; b.wt = 0; change(); drawToolbar(); }, "Bold"),
-        ...[["left", "⇤"], ["center", "↔"], ["right", "⇥"]].map(([a, l]) => qb(l, b.align === a, () => { b.align = b.align === a ? "" : a; change(); drawToolbar(); }, "Align " + a)), linkBtn(b)];
+        ...[["left", "⇤"], ["center", "↔"], ["right", "⇥"]].map(([a, l]) => qb(l, b.align === a, () => { b.align = b.align === a ? "" : a; change(); drawToolbar(); }, "Align " + a)),
+        qb("🖍 Contour", olOpen || !!b.ol, () => { olOpen = !olOpen; drawToolbar(); }, "A coloured line round the letters"), linkBtn(b)];
     } else if (b.kind === "image") {
       kids = [h("strong", { class: "small" }, "🖼 Picture"), ...sizeBtns, qb("↻ Turn", false, () => turnSel(90), "Turn a quarter to the right"),
         qb("⇋ Flip", !!b.fh, () => flipSel("h"), "Mirror it sideways"), qb("✂ Crop", !!b.crop, () => cropPicture(b), "Keep only part of the picture")];
@@ -4139,6 +4163,7 @@ async function renderLayers(main, id, kind) {
       qb("✓ Done", false, () => select(null), "Unselect it"));
     if (gradOpen && mixable) kids.push(gradPanel(b));
     if (depthOpen && b.kind === "shape") kids.push(depthPanel(b));
+    if (olOpen && b.kind === "text") kids.push(outlinePanel(b));
     return kids;
   }
   function drawQuick() {

@@ -283,6 +283,9 @@ function sanitizeLayers(input, checkImage) {
       // linkOff = this one was unlinked and keeps its own style (it can be linked back).
       link: kind === "text" ? num(b.link, 0, 999, 0) : 0,
       linkOff: kind === "text" && num(b.link, 0, 999, 0) > 0 && !!b.linkOff,
+      // Contour round the letters: thickness in em of the letters' size (0 = none) and its colour.
+      ol: kind === "text" ? num2(b.ol, 0, 0.2, 0) : 0,
+      olc: kind === "text" ? color(b.olc, "#000000") : "#000000",
       // Scene it belongs to (0 = none), and whether it starts / ends with its scene (then the scene sets its times
       // and its entrance / exit, which is how the TV plays the transition between scenes).
       sc: sceneIds.has(Number(b.sc)) ? Number(b.sc) : 0,
