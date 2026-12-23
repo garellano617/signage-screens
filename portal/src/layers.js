@@ -254,7 +254,12 @@ function sanitizeLayers(input, checkImage) {
         fill: color(b.fill, "#dc2626"),
         fillOpacity: num(b.fillOpacity, 0, 100, 100),
         stroke: color(b.stroke, "#ffffff"),
-        sw: numf(b.sw, 0, 10, 0)
+        sw: numf(b.sw, 0, 10, 0),
+        // Depth: how far it reaches out (in % of the screen width, 0 = flat), which way (degrees, 0 = up, 90 = right),
+        // and its colour ("" = a darker shade of the shape).
+        dp: numf(b.dp, 0, 10, 0),
+        da: num(b.da, 0, 359, 135),
+        dc: color(b.dc, "")
       } : {}),
       size: pick(b.size, SIZES, "m"),
       // Font size in % of the screen width (0 = use size).

@@ -2003,7 +2003,7 @@ async function renderLayers(main, id, kind) {
   // The style: how it looks (font, size, colours, effects, how it comes in and goes out), not the words, picture or place.
   const STYLE_KEYS = {
     text: ["size", "fs", "font", "align", "bold", "italic", "wt", "color", "bg", "bgOpacity", "ls", "lh"],
-    shape: ["fill", "fillOpacity", "stroke", "sw"],
+    shape: ["fill", "fillOpacity", "stroke", "sw", "grad", "dp", "da", "dc"],
     any: ["fx", "fxColor", "enter", "exit", "td"]
   };
   function copyStyle() {
@@ -2037,12 +2037,13 @@ async function renderLayers(main, id, kind) {
   const TEXT_SWATCHES = ["#ffffff", "#000000", "#9ca3af", "#ef4444", "#f97316", "#facc15", "#22c55e", "#14b8a6", "#3b82f6", "#6366f1", "#a855f7", "#ec4899"];
   const isFull = () => document.documentElement.classList.contains("ed-full");
   const tStyle = h("div", { class: "ed-tstyle", hidden: true, role: "toolbar", "aria-label": "Text style" });
-  let tsFor = null, tsMix = false, tsLast = null;
+  let tsFor = null, tsMix = false, tsLast = null, tsDepth = false;
   /** The colour-mix row starts closed for each new text. */
-  const tsTarget = b => { if (b !== tsLast) { tsLast = b; tsMix = false; } };
+  const tsTarget = b => { if (b !== tsLast) { tsLast = b; tsMix = false; tsDepth = false; } };
   /** Font, size, colour swatches, any colour and colour mixes for a text (in the full-screen style bar and the right-click menu). */
   function styleBox(b) {
     tsTarget(b);
+    if (b.kind === "shape") return shapeStyleBox(b);
     const fsNow = () => b.fs || SIZE_EM[b.size] || 2.8;
     const again = () => { const n = styleBox(b); el.replaceWith(n); placeTStyle(); };
     const sb = (txt, on, fn, label) => h("button", { type: "button", class: "small" + (on ? " on" : ""), "aria-label": label || txt, title: label || txt, onclick: fn }, txt);
@@ -2070,9 +2071,31 @@ async function renderLayers(main, id, kind) {
         gradSwatches(g => { b.grad = g; change(); again(); }, b.grad)) : null);
     return el;
   }
+  /** The full-screen bar for a shape: size, colour dots, any colour, colour mixes and depth. */
+  function shapeStyleBox(b) {
+    const lineOnly = !!(SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4]);
+    const again = () => { const n = styleBox(b); el.replaceWith(n); placeTStyle(); };
+    const sb = (txt, on, fn, label) => h("button", { type: "button", class: "small" + (on ? " on" : ""), "aria-label": label || txt, title: label || txt, onclick: fn }, txt);
+    const cur = String((lineOnly ? b.stroke : b.fill) || "#ffffff").toLowerCase();
+    const setColor = c => { if (lineOnly) b.stroke = c; else { b.fill = c; if (!b.fillOpacity) b.fillOpacity = 100; delete b.grad; } change(); again(); };
+    const el = h("div", { class: "ts-box" },
+      h("div", { class: "ts-row" }, h("strong", { class: "small" }, "◆ " + shapeLabel(b)),
+        sb("−", false, () => resizeBy(b, 1 / 1.15), "Smaller"), sb("+", false, () => resizeBy(b, 1.15), "Bigger"),
+        sb("🧊 Depth", tsDepth || !!b.dp, () => { tsDepth = !tsDepth; again(); }, "Depth (3D)")),
+      h("div", { class: "ts-row" },
+        ...TEXT_SWATCHES.map(c => h("button", { type: "button", class: "ts-sw" + (!b.grad && cur === c ? " on" : ""), style: "background:" + c, "aria-label": "Colour " + c, title: c, "data-noi18n": "", onclick: () => setColor(c) })),
+        h("label", { class: "ts-any", title: "Any colour" }, h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(cur) ? cur : "#ffffff", "aria-label": "Any colour",
+          oninput: e => { if (lineOnly) b.stroke = e.target.value; else { b.fill = e.target.value; if (!b.fillOpacity) b.fillOpacity = 100; delete b.grad; } change(); }, onchange: () => again() }), "🎨"),
+        lineOnly ? null : sb("🌈", tsMix || !!b.grad, () => { tsMix = !tsMix; again(); }, "Colour mix (a gradient)")),
+      !lineOnly && (tsMix || b.grad) ? h("div", { class: "ts-row ts-mix" },
+        sb("■ One colour", !b.grad, () => { if (b.grad) { delete b.grad; change(); again(); } }),
+        gradSwatches(g => { b.grad = g; if (!b.fillOpacity) b.fillOpacity = 100; change(); again(); }, b.grad)) : null,
+      tsDepth || b.dp ? depthPanel(b, again) : null);
+    return el;
+  }
   function drawTStyle() {
     const one = isFull() && !cropping && !editing && !multi.size && isSel("block") ? L.text.blocks[sel.i] : null;
-    tsFor = one && one.kind === "text" && !one.locked && !one.bgl ? one : null;
+    tsFor = one && (one.kind === "text" || one.kind === "shape") && !one.locked && !one.bgl ? one : null;
     if (!tsFor || ctxMenu) { tStyle.hidden = true; tStyle.replaceChildren(); return; }
     tStyle.replaceChildren(styleBox(tsFor)); tStyle.hidden = false;
     if (!tStyle.isConnected) document.body.append(tStyle);
@@ -2095,10 +2118,11 @@ async function renderLayers(main, id, kind) {
       h("span", { class: "ctx-ic", "aria-hidden": "true" }, icon), h("span", { class: "ctx-label" }, label), k ? h("kbd", {}, key(k)) : null);
     const one = selectedBlocks().length === 1 && selectedBlocks()[0].kind === "text" ? selectedBlocks()[0] : null;
     const txts = selectedBlocks().filter(x => x.kind === "text");
+    const fsOne = isFull() && selectedBlocks().length === 1 && (selectedBlocks()[0].kind === "text" || selectedBlocks()[0].kind === "shape") && !selectedBlocks()[0].locked ? selectedBlocks()[0] : null;
     const tb = selectedBlocks().length === 1 && turnable(selectedBlocks()[0]) && !selectedBlocks()[0].pin ? selectedBlocks()[0] : null;
     ctxMenu = h("div", { class: "ctx-menu", role: "menu" },
-      one && isFull() && !one.locked ? h("div", { class: "ctx-style" }, styleBox(one)) : null,
-      one && isFull() && !one.locked ? h("hr") : null,
+      fsOne ? h("div", { class: "ctx-style" }, styleBox(fsOne)) : null,
+      fsOne ? h("hr") : null,
       one ? row("✏️", "Edit the text", "Double-click", () => startTyping(L.text.blocks.indexOf(one)), true) : null,
       one ? h("button", { type: "button", class: "ctx-item", onclick: () => textMenu(x, y, one, 0, one.text.length) },
         h("span", { class: "ctx-ic", "aria-hidden": "true" }, "↕"), h("span", { class: "ctx-label" }, "Spacing: lines and letters"), h("kbd", {}, "›")) : null,
@@ -3527,6 +3551,31 @@ async function renderLayers(main, id, kind) {
       on ? gradEditor(b.grad, () => change()) : null,
       on && b.kind === "text" ? h("p", { class: "small muted", style: "margin:0" }, "Parts of the text given their own colour keep it. Curved text gets the mix letter by letter.") : null);
   }
+  // ---------- depth (shapes): b.dp how far it reaches out, b.da which way (degrees), b.dc its colour ("" = darker shade) ----------
+  let depthOpen = false;
+  const DEPTH_DIRS = [["↖", 315, "Up and left"], ["↑", 0, "Up"], ["↗", 45, "Up and right"], ["←", 270, "Left"], null, ["→", 90, "Right"], ["↙", 225, "Down and left"], ["↓", 180, "Down"], ["↘", 135, "Down and right"]];
+  function depthPanel(b, redraw) {
+    redraw = redraw || drawToolbar;
+    const dp = Number(b.dp) || 0, da = b.da === undefined ? 135 : Number(b.da);
+    const val = h("strong", { class: "cv-val" }, dp ? dp.toFixed(1) : "Flat");
+    const setDp = (v, again) => { v = Math.round(clampN(v, 0, 10) * 10) / 10; if (v) { b.dp = v; if (b.da === undefined) b.da = 135; } else delete b.dp; val.textContent = v ? v.toFixed(1) : "Flat"; change(); if (again) redraw(); };
+    const setDa = v => { b.da = ((Math.round(v) % 360) + 360) % 360; if (!b.dp) b.dp = 1.2; change(); redraw(); };
+    const pre = (label, v) => h("button", { type: "button", class: "small" + (dp === v ? " on" : ""), onclick: () => setDp(v, true) }, label);
+    return h("div", { class: "cv-panel dp-panel" },
+      h("div", { class: "cv-row" }, h("span", { class: "small muted" }, "🧊 Depth"),
+        pre("Flat", 0), pre("Small", 0.6), pre("Medium", 1.5), pre("Big", 3)),
+      h("div", { class: "cv-row" }, h("span", { class: "small muted" }, "Length"),
+        h("input", { type: "range", min: 0, max: 10, step: 0.1, value: dp, "aria-label": "Depth length", oninput: e => setDp(Number(e.target.value)), onchange: () => redraw() }), val),
+      h("div", { class: "cv-row" },
+        h("span", { class: "small muted" }, "Direction"),
+        h("div", { class: "dp-dirs" }, DEPTH_DIRS.map(d => d ? h("button", { type: "button", class: "small" + (dp && da === d[1] ? " on" : ""), "aria-label": d[2], title: d[2], onclick: () => setDa(d[1]) }, d[0])
+          : h("span", { class: "dp-mid", "aria-hidden": "true" }, "◆"))),
+        h("label", { class: "tb-num", title: "Any direction, in degrees (0 = up, 90 = right)" }, h("input", { type: "number", min: 0, max: 359, step: 5, value: da, style: "width:64px", "aria-label": "Depth direction in degrees",
+          onchange: e => setDa(Number(e.target.value) || 0) }), "°")),
+      h("div", { class: "cv-row" }, h("span", { class: "small muted" }, "Colour"),
+        h("button", { type: "button", class: "small" + (b.dc ? "" : " on"), onclick: () => { delete b.dc; change(); redraw(); } }, "Auto (darker)"),
+        colorIn(b.dc || "#555555", v => { b.dc = v; if (!b.dp) b.dp = 1.2; change(); }, "Pick")));
+  }
   // ---------- text on a circle (b.curve: -100..100, how much of a full circle; + letters outside, - inside) ----------
   function curvePanel(b) {
     const val = h("strong", { class: "cv-val" });
@@ -3831,6 +3880,15 @@ async function renderLayers(main, id, kind) {
         h("span", { class: "small muted" }, "To swap it, tap another picture in the Media tab. Drag it on the screen to move it.")];
     }
     const name = b.kind === "video" ? "🎬 Video" : b.kind === "widget" ? "🧩 " + widgetLabel(b) : b.kind === "shape" ? "◆ " + shapeLabel(b) : "Item";
+    if (b.kind === "shape") {
+      const lineOnly = !!(SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4]);
+      return [h("strong", { class: "small" }, name), ...sizeBtns(b),
+        lineOnly ? colorIn(b.stroke || "#ffffff", v => { b.stroke = v; change(); }, "Color") : colorIn(b.fill || "#ffffff", v => { b.fill = v; if (!b.fillOpacity) b.fillOpacity = 100; change(); }, "Color"),
+        lineOnly ? null : h("button", { type: "button", class: "small" + (gradOpen || b.grad ? " on" : ""), onclick: () => { gradOpen = !gradOpen; drawToolbar(); } }, "🌈 Colour mix"),
+        h("button", { type: "button", class: "small" + (depthOpen || b.dp ? " on" : ""), onclick: () => { depthOpen = !depthOpen; drawToolbar(); } }, "🧊 Depth"),
+        delBtn, h("span", { class: "small muted" }, "Drag it on the screen to move it."),
+        gradOpen && !lineOnly ? gradPanel(b) : null, depthOpen ? depthPanel(b) : null];
+    }
     return [h("strong", { class: "small" }, name), ...sizeBtns(b), delBtn, h("span", { class: "small muted" }, "Drag it on the screen to move it.")];
   }
   /** Turn and flip: the angle, a quarter turn either way, and mirror sideways / upside down. */
@@ -3943,7 +4001,9 @@ async function renderLayers(main, id, kind) {
           colorIn(b.stroke, v => { b.stroke = v; if (!b.sw) { b.sw = 0.4; drawToolbar(); } change(); drawSide(); }, "Border"),
           h("label", { class: "tb-num", title: "Border thickness" }, "Thickness", h("input", { type: "range", min: 0, max: 3, step: 0.05, value: b.sw || 0, style: "width:90px", oninput: upd(e => { b.sw = Number(e.target.value); }) })),
           ...turnTools(b, true),
-          SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4] ? null : tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours inside the shape (a gradient)"));
+          SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4] ? null : tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours inside the shape (a gradient)"),
+          tbBtn("🧊 Depth", depthOpen || !!b.dp, () => { depthOpen = !depthOpen; drawToolbar(); }, "Make it look solid (3D): how far, which way and what colour"));
+        if (depthOpen && !V2) kids.push(depthPanel(b));
         if (gradOpen && !V2 && !(SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4])) kids.push(gradPanel(b));
       } else {
         kids.push(h("strong", { class: "small" }, "Picture"),
@@ -4056,12 +4116,14 @@ async function renderLayers(main, id, kind) {
     } else {
       const name = b.kind === "video" ? "🎬 Video" : b.kind === "widget" ? "🧩 " + widgetLabel(b) : b.kind === "shape" ? "◆ " + shapeLabel(b) : "Item";
       kids = [h("strong", { class: "small" }, name), ...sizeBtns,
-        b.kind === "shape" ? colorIn(b.fill || "#ffffff", v => { b.fill = v; if (!b.fillOpacity) b.fillOpacity = 100; change(); }, "Colour") : null, mix];
+        b.kind === "shape" ? colorIn(b.fill || "#ffffff", v => { b.fill = v; if (!b.fillOpacity) b.fillOpacity = 100; change(); }, "Colour") : null, mix,
+        b.kind === "shape" ? qb("🧊 Depth", depthOpen || !!b.dp, () => { depthOpen = !depthOpen; drawToolbar(); }, "Make it look solid (3D)") : null];
     }
     kids.push(h("button", { type: "button", class: "small danger", title: "Delete", "aria-label": "Delete", onclick: () => removeSelected() }, "🗑"),
       SIMPLE ? null : h("button", { type: "button", class: "small ed-more-btn" + (sheet === "more" ? " on" : ""), onclick: () => { sheet = sheet === "more" ? null : "more"; drawSide(); drawToolbar(); } }, "⚙ More options"),
       qb("✓ Done", false, () => select(null), "Unselect it"));
     if (gradOpen && mixable) kids.push(gradPanel(b));
+    if (depthOpen && b.kind === "shape") kids.push(depthPanel(b));
     return kids;
   }
   function drawQuick() {

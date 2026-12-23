@@ -111,9 +111,39 @@
     var sw = b.sw || (sh[4] ? 0.6 : 0);
     // The border keeps its thickness (in % of the screen width) however the shape is stretched.
     var rot = turnOf(b) ? "transform:" + turnOf(b) + ";" : "";
-    return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="display:block;width:100%;height:100%;overflow:visible;' + rot + '">' + (gg ? gg[0] : "") +
+    return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="display:block;position:relative;width:100%;height:100%;overflow:visible;' + rot + '">' + (gg ? gg[0] : "") +
       '<g fill="' + fill + '" stroke="' + (sw ? b.stroke || "#ffffff" : "none") + '" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" style="stroke-width:' + sw + 'em">' +
       sh[1].replace(/\/>/g, ' vector-effect="non-scaling-stroke"/>') + '</g></svg>';
+  }
+
+  // Depth (shapes): b.dp = how far it reaches out (in % of the screen width, like sizes; 0 = flat), b.da = which way
+  // (degrees: 0 = up, 90 = right, 135 = down-right), b.dc = its colour ("" = a darker shade of the shape's colour).
+  // Drawn as copies of the shape behind it, stepping out in that direction and getting darker further back.
+  function shade(c, k) {
+    var n = parseInt(hex6(c).slice(1), 16), r = (n >> 16 & 255) * k | 0, g = (n >> 8 & 255) * k | 0, bl = (n & 255) * k | 0;
+    return "#" + (0x1000000 + (r << 16) + (g << 8) + bl).toString(16).slice(1);
+  }
+  function mixHex(a, z, k) {
+    var na = parseInt(hex6(a).slice(1), 16), nz = parseInt(hex6(z).slice(1), 16), out = 0;
+    [16, 8, 0].forEach(function (sh) { out += Math.round((na >> sh & 255) + ((nz >> sh & 255) - (na >> sh & 255)) * k) << sh; });
+    return "#" + (0x1000000 + out).toString(16).slice(1);
+  }
+  function depthOf(b) { var d = Number(b && b.dp) || 0; return d > 0 ? Math.min(10, d) : 0; }
+  function shapeDepth(b) {
+    var d = depthOf(b); if (!d) return "";
+    var sh = SHAPES[b.shape] || SHAPES.square;
+    var base = sh[4] ? (b.stroke || "#ffffff") : gradOn(b.grad) ? gradStops(b.grad)[0][0] : (b.fill || "#dc2626");
+    var near = /^#[0-9a-f]{6}$/i.test(b.dc || "") ? b.dc : shade(base, 0.6), far = shade(near, 0.55);
+    var a = (Number(b.da) || 0) * Math.PI / 180, ux = Math.sin(a), uy = -Math.cos(a);
+    var n = Math.max(2, Math.min(48, Math.ceil(d / 0.08))), out = "";
+    for (var k = n; k >= 1; k--) {
+      var c = mixHex(near, far, (k - 1) / Math.max(1, n - 1)), cp = {}, key;
+      for (key in b) if (Object.prototype.hasOwnProperty.call(b, key)) cp[key] = b[key];
+      cp.grad = null; cp.fill = c; cp.stroke = c; if (!cp.sw && !sh[4]) cp.sw = 0;
+      var dx = Math.round(ux * d * k / n * 1000) / 1000, dy = Math.round(uy * d * k / n * 1000) / 1000;
+      out += '<div class="so-depth" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;transform:translate(' + dx + 'em,' + dy + 'em)">' + shapeSvg(cp) + "</div>";
+    }
+    return out;
   }
 
   // Moved corners (shapes and pictures): b.quad = [x, y] of the top-left, top-right, bottom-right and bottom-left
@@ -600,7 +630,7 @@
           widgetBoxes.push([t, b]);
         } else if (b.kind === "shape") {
           t.className += " so-shape";
-          t.innerHTML = shapeSvg(b);
+          t.innerHTML = shapeDepth(b) + shapeSvg(b);
           var shd = SHAPES[b.shape] || SHAPES.square;
           t.style.width = (b.w || shd[2]) + "em";
           t.style.height = (b.h || shd[3]) + "em";
@@ -1894,5 +1924,5 @@
     return function () { cancelAnimationFrame(raf); global.removeEventListener("resize", onResize); if (ro) ro.disconnect(); };
   }
 
-  global.SignageOverlay = { fillText: fillText, curveLetters: curveLetters, applyWarp: applyWarp, turnOf: turnOf, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg, gradCss: gradCss, gradOn: gradOn, cropOf: cropOf };
+  global.SignageOverlay = { fillText: fillText, curveLetters: curveLetters, applyWarp: applyWarp, turnOf: turnOf, warpMatrix: warpMatrix, useFonts: useFonts, fontStack: fontStack, render: render, activeNow: activeNow, REGIONS: REGIONS, FONTS: FONTS, SCENES: SCENES, SHAPES: SHAPES, shapeSvg: shapeSvg, shapeDepth: shapeDepth, gradCss: gradCss, gradOn: gradOn, cropOf: cropOf };
 })(window);
