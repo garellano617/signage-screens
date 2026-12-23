@@ -295,6 +295,7 @@ dialog:has(.widget-dialog) { width: min(920px, calc(100vw - 32px)); }
 .ed-panel .row { gap: .5rem; }
 .ed-stage { grid-area: stage; padding: .75rem; min-height: 460px; }
 .ed-preview .so-text.ed-selected, .pv-video.ed-selected { outline: 2px solid #a855f7; outline-offset: 1px; }
+.ed-preview .so-text.ed-linked { outline: 2px dashed rgba(168,85,247,.75); outline-offset: 1px; }
 .ed-preview .so-text:hover { outline: 1px dashed rgba(168,85,247,.8); }
 .ed-imgs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-bottom: .75rem; }
 .ed-imgs button { padding: 0; height: 84px; overflow: hidden; display: block; background: var(--surface-2); }

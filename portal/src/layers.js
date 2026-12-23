@@ -274,6 +274,10 @@ function sanitizeLayers(input, checkImage) {
       track: num(b.track, 0, 49, Math.min(49, index)),
       // Locked group (0 = none): the timeline moves and stretches the group's bars together.
       grp: num(b.grp, 0, 999, 0),
+      // Linked style (texts, 0 = none): texts with the same number share their look in the designer;
+      // linkOff = this one was unlinked and keeps its own style (it can be linked back).
+      link: kind === "text" ? num(b.link, 0, 999, 0) : 0,
+      linkOff: kind === "text" && num(b.link, 0, 999, 0) > 0 && !!b.linkOff,
       // Scene it belongs to (0 = none), and whether it starts / ends with its scene (then the scene sets its times
       // and its entrance / exit, which is how the TV plays the transition between scenes).
       sc: sceneIds.has(Number(b.sc)) ? Number(b.sc) : 0,

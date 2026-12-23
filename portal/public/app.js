@@ -1727,6 +1727,7 @@ async function renderLayers(main, id, kind) {
     node.style.cursor = b.pin ? "pointer" : "move";
     node.classList.toggle("ed-selected", isSelB(i));
     node.classList.toggle("ed-pinned", !!b.pin);
+    { const one = selectedBlocks().length === 1 ? selectedBlocks()[0] : null; node.classList.toggle("ed-linked", !!one && one !== b && linkMates(one).includes(b)); }
     node.addEventListener("pointerdown", e => {
       // Typing in it: clicks place the cursor / pick words, nothing moves.
       if (editing && editing.node === node) { e.stopPropagation(); return; }
@@ -1840,7 +1841,7 @@ async function renderLayers(main, id, kind) {
       });
     });
   }
-  const change = () => { lists(); fitScenes(); dirty = true; saveBtn.textContent = "Save changes"; refresh(); drawTimeline(); recordSoon(); };
+  const change = () => { syncLinks(); lists(); fitScenes(); dirty = true; saveBtn.textContent = "Save changes"; refresh(); drawTimeline(); recordSoon(); };
   // ---------- undo / redo, copy / paste, copy / paste the style, duplicate ----------
   // History: a snapshot of the design after each change (typing is grouped: one step per pause). Guides aren't in it.
   const HIST_KEYS = ["video", "background", "specials", "text", "effects", "holidays"];
@@ -1883,7 +1884,7 @@ async function renderLayers(main, id, kind) {
     return c;
   }
   /** Puts copies on the design, over everything: moved a little (or to the spot that was right-clicked). Groups stay groups. */
-  function insertCopies(list, at) {
+  function insertCopies(list, at, keepLink) {
     if (!list.length) return;
     if (L.text.blocks.length + list.length > MAX_ITEMS) { toast("A design can have up to " + MAX_ITEMS + " texts, pictures, shapes and widgets."); return; }
     const free = list.filter(c => typeof c.x === "number");
@@ -1896,6 +1897,7 @@ async function renderLayers(main, id, kind) {
       if (hasScenes() && c.sc !== scenes()[sceneIdx(playhead)].id) { c.sc = 0; c.from = 0; c.to = 0; }
       if (typeof c.x === "number") { c.x = r2(c.x + dx); c.y = r2(c.y + dy); }
       if (c.grp) c.grp = grpMap[c.grp] || (grpMap[c.grp] = ++nextGrp);
+      if (!keepLink || !L.text.blocks.some(x => x.link && x.link === c.link)) { delete c.link; delete c.linkOff; }
       c.track = nextTrack();
       L.text.blocks.push(c);
       return c;
@@ -1912,7 +1914,7 @@ async function renderLayers(main, id, kind) {
   function copySel(silent) {
     const list = selectedBlocks();
     if (!list.length) { toast("Tap a text, picture or shape first."); return false; }
-    edClip = { client: base(), items: list.map(cloneBlock) };
+    edClip = { client: base(), from: location.hash.split("?")[0], items: list.map(cloneBlock) };
     if (!silent) toast(list.length > 1 ? "Copied " + list.length + " items." : "Copied.");
     drawEditBtns();
     return true;
@@ -1920,12 +1922,78 @@ async function renderLayers(main, id, kind) {
   function pasteClip(at) {
     const c = clipFor();
     if (!c) { toast(edClip ? "Copied items can only be pasted in this client's designs." : "Copy something first (Ctrl+C)."); return; }
-    insertCopies(c.items, at);
+    insertCopies(c.items, at, c.from === location.hash.split("?")[0]);
   }
   function duplicateSel() {
     const list = selectedBlocks();
     if (!list.length) { toast("Tap a text, picture or shape first."); return; }
-    insertCopies(list.map(cloneBlock));
+    // Texts: the copy keeps the same look as the original (linked) until one of them is unlinked.
+    let fresh = false;
+    list.forEach(b => { if (b.kind === "text" && !b.link) { b.link = newLinkId(); fresh = true; } });
+    insertCopies(list.map(cloneBlock), null, true);
+    if (fresh && !edLinkTold) { edLinkTold = true; toast("Copy made. The copies share one style: change the colour or font of one and they all change. To give one its own style, tap 🔗 Linked."); }
+  }
+  // ---- Linked styles: duplicated texts share their look (font, size, colours, effects), not their words or place ----
+  let edLinkTold = false;
+  const LINK_KEYS = ["size", "fs", "font", "align", "bold", "italic", "wt", "color", "grad", "bg", "bgOpacity", "ls", "lh", "fx", "fxColor"];
+  const newLinkId = () => L.text.blocks.reduce((m, x) => Math.max(m, x.link || 0), 0) + 1;
+  /** The other texts that share b's style (none if b is unlinked). */
+  const linkMates = b => !b || b.kind !== "text" || !b.link || b.linkOff ? [] : L.text.blocks.filter(x => x !== b && x.kind === "text" && x.link === b.link && !x.linkOff);
+  /** Texts that were linked with b before it got its own style. */
+  const linkOld = b => !b || b.kind !== "text" || !b.link || !b.linkOff ? [] : L.text.blocks.filter(x => x !== b && x.kind === "text" && x.link === b.link && !x.linkOff);
+  function copyLook(from, to) {
+    LINK_KEYS.forEach(k => { if (from[k] === undefined) delete to[k]; else to[k] = JSON.parse(JSON.stringify(from[k])); });
+  }
+  /** After a change: the selected text's look goes to every text linked with it. */
+  function syncLinks() {
+    const done = new Set();
+    selectedBlocks().forEach(b => {
+      if (done.has(b.link)) return;
+      const m = linkMates(b); if (!m.length) return;
+      done.add(b.link); m.forEach(x => copyLook(b, x));
+    });
+  }
+  function unlinkStyle(list) {
+    list.forEach(b => { if (b.kind === "text" && b.link) b.linkOff = true; });
+    change(); drawToolbar(); markLinks();
+    toast(list.length > 1 ? "Unlinked. Each one keeps its own style now." : "Unlinked. This text keeps its own style now: the others won't change it.");
+  }
+  function relinkStyle(b) {
+    const m = linkOld(b); delete b.linkOff;
+    if (m[0]) copyLook(m[0], b);
+    change(); drawToolbar(); markLinks();
+    toast("Linked again: it has the same style as the others.");
+  }
+  /** Several texts selected: give them one shared style (the one tapped last). */
+  function linkSelected() {
+    const list = selectedBlocks().filter(x => x.kind === "text");
+    if (list.length < 2) return;
+    const lead = isSel("block") && L.text.blocks[sel.i].kind === "text" ? L.text.blocks[sel.i] : list[0], id = newLinkId();
+    list.forEach(x => { x.link = id; delete x.linkOff; if (x !== lead) copyLook(lead, x); });
+    change(); drawToolbar(); markLinks();
+    toast("Linked: these " + list.length + " texts now share one style.");
+  }
+  /** The texts linked with the selected one get a dashed outline. */
+  function markLinks() {
+    const one = selectedBlocks().length === 1 ? selectedBlocks()[0] : null, m = new Set(linkMates(one));
+    blockNodes.forEach((n, i) => n && n.classList.toggle("ed-linked", m.has(L.text.blocks[i])));
+  }
+  /** Several texts selected: link / unlink their styles. */
+  function multiLinkBtn() {
+    const t = selectedBlocks().filter(x => x.kind === "text");
+    if (t.length < 2) return null;
+    const all = !!t[0].link && t.every(x => x.link === t[0].link && !x.linkOff);
+    return all ? h("button", { type: "button", class: "small on ed-link-btn", title: "They share one style. Tap to let each have its own.", onclick: () => unlinkStyle(t) }, "🔗 Linked")
+      : h("button", { type: "button", class: "small ed-link-btn", title: "Give these texts one shared style: change one and they all change", onclick: linkSelected }, "🔗 Link styles");
+  }
+  /** The 🔗 button in the text's bar. */
+  function linkBtn(b) {
+    const m = linkMates(b), old = linkOld(b);
+    if (m.length) return h("button", { type: "button", class: "small on ed-link-btn", "aria-label": "Linked style", title: "Same style as " + m.length + " other text" + (m.length > 1 ? "s" : "") + ". Changing the colour, font or size changes them all. Tap to give this one its own style.",
+      onclick: () => unlinkStyle([b]) }, "🔗 Linked (" + (m.length + 1) + ")");
+    if (old.length) return h("button", { type: "button", class: "small ed-link-btn", "aria-label": "Link the style again", title: "This text has its own style. Tap to give it the same style as its copies again.",
+      onclick: () => relinkStyle(b) }, "🔗 Link again");
+    return null;
   }
   function deleteSel() {
     if (!selectedBlocks().length) return;
@@ -1971,12 +2039,17 @@ async function renderLayers(main, id, kind) {
     const row = (icon, label, k, fn, on) => h("button", { type: "button", class: "ctx-item", disabled: !on, onclick: () => { closeMenu(); fn(); } },
       h("span", { class: "ctx-ic", "aria-hidden": "true" }, icon), h("span", { class: "ctx-label" }, label), k ? h("kbd", {}, key(k)) : null);
     const one = selectedBlocks().length === 1 && selectedBlocks()[0].kind === "text" ? selectedBlocks()[0] : null;
+    const txts = selectedBlocks().filter(x => x.kind === "text");
     const tb = selectedBlocks().length === 1 && turnable(selectedBlocks()[0]) && !selectedBlocks()[0].pin ? selectedBlocks()[0] : null;
     ctxMenu = h("div", { class: "ctx-menu", role: "menu" },
       one ? row("✏️", "Edit the text", "Double-click", () => startTyping(L.text.blocks.indexOf(one)), true) : null,
       one ? h("button", { type: "button", class: "ctx-item", onclick: () => textMenu(x, y, one, 0, one.text.length) },
         h("span", { class: "ctx-ic", "aria-hidden": "true" }, "↕"), h("span", { class: "ctx-label" }, "Spacing: lines and letters"), h("kbd", {}, "›")) : null,
-      one ? h("hr") : null,
+      one && linkMates(one).length ? row("🔗", "Give this text its own style", "", () => unlinkStyle([one]), true) : null,
+      one && linkOld(one).length ? row("🔗", "Link the style again", "", () => relinkStyle(one), true) : null,
+      txts.length >= 2 ? row("🔗", "Link their styles (change one, all change)", "", linkSelected, true) : null,
+      txts.length >= 2 && txts.some(x => linkMates(x).length) ? row("🔓", "Unlink their styles", "", () => unlinkStyle(txts), true) : null,
+      one || txts.length >= 2 ? h("hr") : null,
       tb ? row("↻", "Turn right 90°", "", () => turnSel(90), true) : null,
       tb ? row("↺", "Turn left 90°", "", () => turnSel(-90), true) : null,
       tb && flippable(tb) ? row("⇋", "Flip sideways", "", () => flipSel("h"), true) : null,
@@ -2047,6 +2120,7 @@ async function renderLayers(main, id, kind) {
     if (V2 && sheet === "tab" && next && narrowScreen()) sheet = null;
     blockNodes.forEach((n, i) => n && n.classList.toggle("ed-selected", isSelB(i)));
     pvVideo.classList.toggle("ed-selected", isSel("video"));
+    markLinks();
     if (typeof placeFrame === "function") placeFrame();
     if (sel) {
       const b = sel.type === "block" ? L.text.blocks[sel.i] : null;
@@ -3663,7 +3737,7 @@ async function renderLayers(main, id, kind) {
     const delBtn = h("button", { type: "button", class: "small danger", onclick: () => removeSelected() }, "🗑 Delete");
     if (multi.size >= 2) {
       return [h("strong", { class: "small" }, selectedBlocks().length + " selected"),
-        h("button", { type: "button", class: "small", onclick: () => select(null) }, "Unselect"),
+        h("button", { type: "button", class: "small", onclick: () => select(null) }, "Unselect"), multiLinkBtn(),
         h("button", { type: "button", class: "small danger", onclick: async () => {
           if (await confirmDlg("Delete " + selectedBlocks().length + " items?", "You can still leave without saving to get them back.", "Delete")) removeSelected();
         } }, "🗑 Delete all"),
@@ -3684,7 +3758,7 @@ async function renderLayers(main, id, kind) {
         ...sizeBtns(b),
         colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Color"),
         h("button", { type: "button", class: "small" + (gradOpen || b.grad ? " on" : ""), title: "Mix several colours across the letters", onclick: () => { gradOpen = !gradOpen; drawToolbar(); } }, "🌈 Colour mix"),
-        delBtn,
+        linkBtn(b), delBtn,
         h("span", { class: "small muted" }, "Drag it on the screen to move it."),
         gradOpen ? gradPanel(b) : null];
     }
@@ -3724,7 +3798,7 @@ async function renderLayers(main, id, kind) {
           : h("button", { type: "button", class: "small primary", title: "Keep them together: on the screen and the timeline they move and resize as one", onclick: () => lockGroup(true) }, "🔒 Lock as group"),
         tbBtn("⇤ Same start", false, () => lineUp("start"), "Start them all at the same time"),
         tbBtn("⇥ Same end", false, () => lineUp("end"), "End them all at the same time"),
-        tbBtn("Clear selection", false, () => select(null)),
+        tbBtn("Clear selection", false, () => select(null)), multiLinkBtn(),
         h("button", { type: "button", class: "small danger", onclick: async () => {
           if (await confirmDlg("Delete " + list.length + " items?", "You can still leave without saving to get them back.", "Delete")) removeSelected();
         } }, "Delete all"),
@@ -3779,7 +3853,7 @@ async function renderLayers(main, id, kind) {
           h("label", { class: "tb-num", title: "Width in % of the screen (0 = fit the text)" }, "Width", h("input", { type: "number", min: 0, max: 100, step: 1, value: b.w || 0,
             oninput: upd(e => { b.w = clampN(Number(e.target.value) || 0, 0, 100); }) })),
           tbBtn("↔↕ Spacing & thickness", spacingOpen, () => { spacingOpen = !spacingOpen; drawToolbar(); }, "Letter spacing (sideways), line spacing (up and down) and thickness (thin to heavy)"));
-        kids.push(tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours across the letters (a gradient)"));
+        kids.push(tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours across the letters (a gradient)"), linkBtn(b));
         kids.push(...turnTools(b, true),
           tbBtn("◠ Curve", curveOpen || !!b.curve, () => { curveOpen = !curveOpen; drawToolbar(); }, "Bend the words round a circle: the letters on the outside (an arch) or the inside (a smile), up to all the way round"));
         if (spacingOpen) kids.push(spacingPanel(b));
@@ -3913,7 +3987,7 @@ async function renderLayers(main, id, kind) {
         } }, fontOpts(b.font || "sans")),
         ...sizeBtns, colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Colour"), mix,
         qb("B", !!b.bold, () => { b.bold = !b.bold; b.wt = 0; change(); drawToolbar(); }, "Bold"),
-        ...[["left", "⇤"], ["center", "↔"], ["right", "⇥"]].map(([a, l]) => qb(l, b.align === a, () => { b.align = b.align === a ? "" : a; change(); drawToolbar(); }, "Align " + a))];
+        ...[["left", "⇤"], ["center", "↔"], ["right", "⇥"]].map(([a, l]) => qb(l, b.align === a, () => { b.align = b.align === a ? "" : a; change(); drawToolbar(); }, "Align " + a)), linkBtn(b)];
     } else if (b.kind === "image") {
       kids = [h("strong", { class: "small" }, "🖼 Picture"), ...sizeBtns, qb("↻ Turn", false, () => turnSel(90), "Turn a quarter to the right"),
         qb("⇋ Flip", !!b.fh, () => flipSel("h"), "Mirror it sideways"), qb("✂ Crop", !!b.crop, () => cropPicture(b), "Keep only part of the picture")];
