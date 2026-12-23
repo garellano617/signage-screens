@@ -369,6 +369,9 @@ const narrowScreen = () => matchMedia("(max-width: 900px)").matches;
 // Simple mode (for beginners): fewer pages, and a designer with only templates, media and easy changes.
 // Expert mode: everything. Remembered on this device.
 const MODE_KEY = "sg-mode";
+// Designer layout: the new one (design fills the page, tools under it) unless "Use the old layout" was picked.
+const ED_LAYOUT_KEY = "sg-ed-layout";
+const edLayoutV2 = () => { try { return localStorage.getItem(ED_LAYOUT_KEY) !== "classic"; } catch (_) { return true; } };
 const simpleMode = () => { try { return localStorage.getItem(MODE_KEY) === "simple"; } catch (_) { return false; } };
 function modeSwitch() {
   const simple = simpleMode();
@@ -1608,6 +1611,8 @@ async function renderLayers(main, id, kind) {
   let efIdx = 0;
   // Simple mode (beginners): only Templates and Media, easy changes in the toolbar, no timeline or guides.
   const SIMPLE = simpleMode();
+  // New layout (both modes): the design fills the page; everyday changes sit in a bar under it, everything else opens in a panel.
+  const V2 = edLayoutV2();
   let dirty = false, overlay = null, rt = 0, sel = null, tab = blank || SIMPLE ? "templates" : "text", playhead = 0, playing = false, raf = 0, lastTs = 0, shownItem = null;
   let blockNodes = [];
   const isSel = (type, i) => !!sel && sel.type === type && (i === undefined || sel.i === i);
@@ -2010,12 +2015,13 @@ async function renderLayers(main, id, kind) {
   });
   // Undo / Redo / ⋯ (the menu, for phones) above the design.
   const editBtns = h("span", { class: "gb-group gb-edit" });
+  const topEdit = h("span", { class: "gb-group ed-top-edit" }), floatEdit = h("span", { class: "ed-float-edit" });
   function drawEditBtns() {
     const b = (txt, label, fn, on) => h("button", { type: "button", class: "small icon-btn", disabled: !on, title: label, "aria-label": label, onclick: fn }, txt);
-    editBtns.replaceChildren(
-      b("↶", "Undo (" + key("Ctrl+Z") + ")", undoStep, hi > 0 || !!histT),
-      b("↷", "Redo (" + key("Ctrl+Y") + ")", redoStep, hi < hist.length - 1),
-      b("⋯", "Edit menu: copy, paste, style, duplicate, delete", e => { const r = e.currentTarget.getBoundingClientRect(); editMenu(r.left, r.bottom + 4); }, true));
+    const un = () => b("↶", "Undo (" + key("Ctrl+Z") + ")", undoStep, hi > 0 || !!histT), re = () => b("↷", "Redo (" + key("Ctrl+Y") + ")", redoStep, hi < hist.length - 1);
+    const menu = () => b("✂", "Edit menu: copy, paste, style, duplicate, delete", e => { const r = e.currentTarget.getBoundingClientRect(); editMenu(r.left, r.bottom + 4); }, true);
+    editBtns.replaceChildren(un(), re(), b("⋯", "Edit menu: copy, paste, style, duplicate, delete", e => { const r = e.currentTarget.getBoundingClientRect(); editMenu(r.left, r.bottom + 4); }, true));
+    if (V2) { topEdit.replaceChildren(un(), re(), menu()); floatEdit.replaceChildren(un(), re()); }
   }
 
   // ---------- selection ----------
@@ -2033,6 +2039,9 @@ async function renderLayers(main, id, kind) {
     } else multi = new Set(next && next.type === "block" ? grpOf(L.text.blocks[next.i]) : []);
     if (multi.size < 2) multi.clear();
     sel = next;
+    // New layout: "More options" belongs to the selected item; on a phone the panel makes way for the item's bar.
+    if (V2 && sheet === "more" && !isSel("block")) sheet = null;
+    if (V2 && sheet === "tab" && next && narrowScreen()) sheet = null;
     blockNodes.forEach((n, i) => n && n.classList.toggle("ed-selected", isSelB(i)));
     pvVideo.classList.toggle("ed-selected", isSel("video"));
     if (typeof placeFrame === "function") placeFrame();
@@ -2852,7 +2861,7 @@ async function renderLayers(main, id, kind) {
       el.replaceChildren(...kids);
     });
   }
-  new ResizeObserver(() => drawRulers()).observe(preview);
+  new ResizeObserver(() => { drawRulers(); if (V2 && typeof placeFrame === "function") placeFrame(); }).observe(preview);
   /** A guide changed: the design has unsaved changes. */
   function guidesChanged() { dirty = true; saveBtn.textContent = "Save changes"; drawGuides(); drawGBar(); }
   /** Move a guide (or a new one coming from a ruler). Off the screen = removed. Snaps to items, margins and the middle. */
@@ -3026,9 +3035,10 @@ async function renderLayers(main, id, kind) {
   // ---------- more room (hide parts of the page) and zoom — only on this design page ----------
   const HIDE_KEY = "edHide", HIDE_PARTS = [["nav", "Left menu"], ["side", "Tools panel"], ["tool", "Item toolbar"], ["tl", "Timeline"]];
   let hide = {};
-  try { if (!SIMPLE) hide = JSON.parse(localStorage.getItem(HIDE_KEY) || "{}") || {}; } catch (_) { hide = {}; }
+  try { if (!SIMPLE && !V2) hide = JSON.parse(localStorage.getItem(HIDE_KEY) || "{}") || {}; } catch (_) { hide = {}; }
   const allHidden = () => HIDE_PARTS.every(([k]) => hide[k]);
   function applyHide() {
+    if (V2) { drawGBar(); return; } // the new layout has full screen instead
     const root = document.documentElement, ed = preview.closest(".ed");
     root.classList.toggle("ed-hide-nav", !!hide.nav);
     root.classList.toggle("ed-roomy", HIDE_PARTS.some(([k]) => hide[k]));
@@ -3036,7 +3046,7 @@ async function renderLayers(main, id, kind) {
     if (!SIMPLE) try { localStorage.setItem(HIDE_KEY, JSON.stringify(hide)); } catch (_) { /* not remembered */ }
     drawGBar();
   }
-  const toggleAll = () => { if (SIMPLE) return; const on = !allHidden(); HIDE_PARTS.forEach(([k]) => { hide[k] = on; }); applyHide(); };
+  const toggleAll = () => { if (V2) return setFull(!full); if (SIMPLE) return; const on = !allHidden(); HIDE_PARTS.forEach(([k]) => { hide[k] = on; }); applyHide(); };
   function spaceMenu(btn) {
     closeMenu();
     const row = (k, label) => h("label", { class: "ctx-item ctx-check" },
@@ -3163,10 +3173,14 @@ async function renderLayers(main, id, kind) {
     drawTimeline();
   }
   const zoomLbl = h("button", { type: "button", class: "small zoom-lbl", title: "Back to 100% (Ctrl + mouse wheel zooms the design)", onclick: () => setZoom(1) }, "100%");
+  const zoomLbl2 = h("button", { type: "button", class: "small", title: "Back to 100%", "aria-label": "Back to 100%", onclick: () => setZoom(1) }, "100%");
+  const zoomChip = h("div", { class: "ed-zoomchip" },
+    h("button", { type: "button", class: "small", title: "Zoom out", "aria-label": "Zoom out", onclick: () => setZoom(zoom / 1.25) }, "−"), zoomLbl2,
+    h("button", { type: "button", class: "small", title: "Zoom in", "aria-label": "Zoom in", onclick: () => setZoom(zoom * 1.25) }, "+"));
   function sizeCanvas() {
-    canvas.style.width = zoom === 1 ? "" : "calc(" + ((portrait ? 56.25 : 100) * zoom) + "% + " + (G.rulers ? 20 : 0) + "px)";
+    canvas.style.width = zoom === 1 ? "" : "calc(" + ((portrait && !V2 ? 56.25 : 100) * zoom) + "% + " + (G.rulers ? 20 : 0) + "px)";
     zoomBox.classList.toggle("zoomed", zoom > 1);
-    zoomLbl.textContent = Math.round(zoom * 100) + "%";
+    zoomLbl.textContent = zoomLbl2.textContent = Math.round(zoom * 100) + "%";
   }
   function setZoom(z, cx, cy) {
     z = clampN(z, 0.25, 4);
@@ -3211,7 +3225,7 @@ async function renderLayers(main, id, kind) {
         pinStage ? "📌 Design stays in view" : "📌 Keep design in view"),
       editBtns,
       h("span", { class: "gb-group gb-zoom" }, zb("−", "Zoom out", () => setZoom(zoom / 1.25)), zoomLbl, zb("+", "Zoom in", () => setZoom(zoom * 1.25))),
-      h("button", { type: "button", class: "small" + (HIDE_PARTS.some(([k]) => hide[k]) ? " on" : ""), "aria-haspopup": "menu",
+      h("button", { type: "button", class: "small gb-room" + (HIDE_PARTS.some(([k]) => hide[k]) ? " on" : ""), "aria-haspopup": "menu",
         onclick: e => spaceMenu(e.currentTarget) }, "⛶ More room"),
       tog("📏 Rulers", "rulers", "Show rulers in TV pixels. Tap a ruler to add a guide line; drag from it to place one."),
       tog("▦ Guides", "show", "Show or hide guide lines, margins, columns and rows (they never show on the TV)"),
@@ -3490,6 +3504,10 @@ async function renderLayers(main, id, kind) {
 
   // ---------- toolbar ----------
   const toolbar = h("div", { class: "card ed-toolbar" });
+  // New layout: which panel is open (null, "tab" = a tab from the bottom row, "more" = More options for the selected item).
+  let sheet = null;
+  const moreBox = h("div", { class: "ed-more-tools" });
+  const openTab = k => { tab = k; if (V2) sheet = "tab"; drawSide(); if (V2) drawToolbar(); };
   const tbBtn = (label, on, onclick, title) => h("button", { type: "button", class: "small" + (on ? " on" : ""), title: title || label, onclick }, label);
   const sw = (checked, onchange) => h("label", { class: "switch", title: "On / off" }, h("input", { type: "checkbox", checked, onchange: e => onchange(e.target.checked) }), h("span", {}));
   // ---------- simple mode toolbar: only the everyday changes, in big plain buttons ----------
@@ -3555,7 +3573,12 @@ async function renderLayers(main, id, kind) {
       flippable(b) ? tbBtn("⇅ Flip", !!b.fv, () => flipSel("v"), "Turn it upside down as a mirror image (top ↔ bottom). Or drag the top or bottom dot across.") : null];
   }
   function drawToolbar() {
+    if (V2) return drawQuick();
     if (SIMPLE) { toolbar.replaceChildren(...simpleTools()); return; }
+    toolbar.replaceChildren(...fullTools());
+  }
+  /** Every setting for what's selected (Expert mode's toolbar; in the new layout it's under ⚙ More options). */
+  function fullTools() {
     const kids = [];
     if (multi.size >= 2) {
       const list = selectedBlocks(), locked = !!list[0].grp && list.every(x => x.grp === list[0].grp);
@@ -3624,7 +3647,7 @@ async function renderLayers(main, id, kind) {
           tbBtn("◠ Curve", curveOpen || !!b.curve, () => { curveOpen = !curveOpen; drawToolbar(); }, "Bend the words round a circle: the letters on the outside (an arch) or the inside (a smile), up to all the way round"));
         if (spacingOpen) kids.push(spacingPanel(b));
         if (curveOpen) kids.push(curvePanel(b));
-        if (gradOpen) kids.push(gradPanel(b));
+        if (gradOpen && !V2) kids.push(gradPanel(b));
       } else if (b.kind === "video") {
         kids.push(h("strong", { class: "small" }, "🎬 " + ((b.image && b.image.name) || "Video")),
           h("select", { title: "How the video fills its box", onchange: upd(e => { b.fit = e.target.value; }) },
@@ -3648,7 +3671,7 @@ async function renderLayers(main, id, kind) {
           h("label", { class: "tb-num", title: "Border thickness" }, "Thickness", h("input", { type: "range", min: 0, max: 3, step: 0.05, value: b.sw || 0, style: "width:90px", oninput: upd(e => { b.sw = Number(e.target.value); }) })),
           ...turnTools(b, true),
           SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4] ? null : tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours inside the shape (a gradient)"));
-        if (gradOpen && !(SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4])) kids.push(gradPanel(b));
+        if (gradOpen && !V2 && !(SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4])) kids.push(gradPanel(b));
       } else {
         kids.push(h("strong", { class: "small" }, "Picture"),
           h("label", { class: "tb-num", title: "Width in % of the screen" }, "Width", h("input", { type: "range", min: 3, max: 100, value: b.w || 30, style: "width:120px",
@@ -3662,10 +3685,9 @@ async function renderLayers(main, id, kind) {
         kids.length = 0;
         kids.push(h("strong", { class: "small" }, "🎨 Background"),
           h("span", { class: "small muted" }, "It stays under everything. Change it in the Backgrounds tab."),
-          h("button", { type: "button", class: "small primary", onclick: () => { tab = "backgrounds"; drawSide(); } }, "Open Backgrounds"),
+          h("button", { type: "button", class: "small primary", onclick: () => openTab("backgrounds") }, "Open Backgrounds"),
           h("button", { type: "button", class: "small danger", onclick: () => removeBlock(i) }, "Delete"));
-        toolbar.replaceChildren(...kids);
-        return;
+        return kids;
       }
       if (b.locked) {
         kids.length = 0;
@@ -3673,8 +3695,7 @@ async function renderLayers(main, id, kind) {
           h("span", { class: "small muted" }, "It stays under everything and can't be clicked or moved on the screen."),
           h("button", { type: "button", class: "small primary", onclick: () => { b.locked = false; change(); drawToolbar(); placeFrame(); toast("Unlocked: you can move and resize it again."); } }, "🔓 Unlock"),
           h("button", { type: "button", class: "small danger", onclick: () => removeBlock(i) }, "Delete"));
-        toolbar.replaceChildren(...kids);
-        return;
+        return kids;
       }
       const free = typeof b.x === "number";
       kids.push(b.pin
@@ -3729,13 +3750,56 @@ async function renderLayers(main, id, kind) {
       const names = { specials: "Specials", ticker: "Scrolling ticker", effects: "Effects" };
       const obj = sel.type === "ticker" ? L.text.ticker : L[sel.type];
       kids.push(h("strong", { class: "small" }, names[sel.type]), sw(obj.enabled, v => { obj.enabled = v; if (v && sel.type === "ticker") L.text.enabled = true; change(); drawSide(); }),
-        h("span", { class: "small muted" }, narrowScreen() ? "Settings are in the panel below." : "Settings are in the panel on the left."));
+        V2 ? h("button", { type: "button", class: "small primary", onclick: () => openTab(tab) }, "⚙ Settings")
+          : h("span", { class: "small muted" }, narrowScreen() ? "Settings are in the panel below." : "Settings are in the panel on the left."));
     } else if (touchScreen()) {
       kids.push(h("span", { class: "small muted" }, "Tap something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize. Tap again to pick what's underneath. Hold your finger on an empty spot, then drag, to pick several."), h("span", { class: "small muted" }, "Double-tap a text to type on it"));
     } else {
       kids.push(h("span", { class: "small muted" }, "Click something on the screen or a bar in the timeline to edit it. Drag text and pictures to move them, drag the corner dots to resize (hold Shift to stretch the width and height separately). Click again to pick what's underneath."), h("span", { class: "small muted" }, "Double-click a text to type on it"));
     }
+    return kids.filter(k => k != null && k !== false);
+  }
+
+  // ---------- new layout: the everyday changes in the bar under the design ----------
+  const addWords = () => { const body = TEXT_PRESETS.find(p => p[0] === "Body text") || TEXT_PRESETS[0]; addBlock(Object.assign({ text: "Your words here" }, body[2], { fs: 3.6 })); };
+  function quickTools(b) {
+    const qb = (txt, on, fn, title) => h("button", { type: "button", class: "small" + (on ? " on" : ""), title: title || txt, onclick: fn }, txt);
+    const sizeBtns = [qb(b.kind === "text" ? "A−" : "− Smaller", false, () => resizeBy(b, 1 / 1.15), "Smaller"), qb(b.kind === "text" ? "A+" : "+ Bigger", false, () => resizeBy(b, 1.15), "Bigger")];
+    const mixable = b.kind === "text" || (b.kind === "shape" && !(SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4]));
+    const mix = mixable ? qb("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours (a gradient)") : null;
+    let kids;
+    if (b.kind === "text") {
+      kids = [h("textarea", { class: "ed-q-words", rows: 1, maxlength: 600, "aria-label": "Words", oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); } }, b.text),
+        h("select", { "aria-label": "Font", title: "Font", onchange: e => {
+          if (e.target.value === FONT_MANAGE) { e.target.value = b.font || "sans"; fontsDialog(f2 => { b.font = f2.value; change(); drawToolbar(); }).then(() => drawToolbar()); return; }
+          b.font = e.target.value; change();
+        } }, fontOpts(b.font || "sans")),
+        ...sizeBtns, colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Colour"), mix,
+        qb("B", !!b.bold, () => { b.bold = !b.bold; b.wt = 0; change(); drawToolbar(); }, "Bold"),
+        ...[["left", "⇤"], ["center", "↔"], ["right", "⇥"]].map(([a, l]) => qb(l, b.align === a, () => { b.align = b.align === a ? "" : a; change(); drawToolbar(); }, "Align " + a))];
+    } else if (b.kind === "image") {
+      kids = [h("strong", { class: "small" }, "🖼 Picture"), ...sizeBtns, qb("↻ Turn", false, () => turnSel(90), "Turn a quarter to the right"),
+        qb("⇋ Flip", !!b.fh, () => flipSel("h"), "Mirror it sideways"), qb("✂ Crop", !!b.crop, () => cropPicture(b), "Keep only part of the picture")];
+    } else {
+      const name = b.kind === "video" ? "🎬 Video" : b.kind === "widget" ? "🧩 " + widgetLabel(b) : b.kind === "shape" ? "◆ " + shapeLabel(b) : "Item";
+      kids = [h("strong", { class: "small" }, name), ...sizeBtns,
+        b.kind === "shape" ? colorIn(b.fill || "#ffffff", v => { b.fill = v; if (!b.fillOpacity) b.fillOpacity = 100; change(); }, "Colour") : null, mix];
+    }
+    kids.push(h("button", { type: "button", class: "small danger", title: "Delete", "aria-label": "Delete", onclick: () => removeSelected() }, "🗑"),
+      SIMPLE ? null : h("button", { type: "button", class: "small ed-more-btn" + (sheet === "more" ? " on" : ""), onclick: () => { sheet = sheet === "more" ? null : "more"; drawSide(); drawToolbar(); } }, "⚙ More options"),
+      qb("✓ Done", false, () => select(null), "Unselect it"));
+    if (gradOpen && mixable) kids.push(gradPanel(b));
+    return kids;
+  }
+  function drawQuick() {
+    const b = isSel("block") && !multi.size ? L.text.blocks[sel.i] : null;
+    let kids;
+    if (b && !b.bgl && !b.locked) kids = quickTools(b);
+    else if (!sel && !multi.size) kids = [h("span", { class: "small muted ed-q-hint" }, touchScreen() ? "Tap words or a picture on the design to change them. Double-tap text to type on it." : "Click words or a picture on the design to change them. Double-click text to type on it."),
+      h("button", { type: "button", class: "small", onclick: addWords }, "✏️ + Add words")];
+    else kids = SIMPLE ? simpleTools() : fullTools();
     toolbar.replaceChildren(...kids.filter(k => k != null && k !== false));
+    if (sheet === "more") moreBox.replaceChildren(...(b ? fullTools() : []).filter(k => k != null && k !== false));
   }
 
   // ---------- side panel ----------
@@ -3779,7 +3843,7 @@ async function renderLayers(main, id, kind) {
       { submit: "Save template", onSubmit: f => api("POST", "/layer-templates", { name: f.get("name"), description: f.get("description"), global: f.get("where") === "global", layers: L }) });
     if (!r) return;
     templates = await loadTemplates().catch(() => templates);
-    tab = "templates"; tplScope = r.global ? "global" : "mine"; drawSide();
+    tplScope = r.global ? "global" : "mine"; openTab("templates");
     toast("Saved as template “" + r.name + "”. It's in " + (r.global ? "Global templates, for every client." : clientName() + " templates.")
       + (r.copiedToGlobal ? " " + r.copiedToGlobal + " picture(s)/video(s) were added to Global media." : ""));
   }
@@ -3885,7 +3949,8 @@ async function renderLayers(main, id, kind) {
   }
   const tabsBar = h("div", { class: "ed-tabs" });
   const panel = h("div", { class: "ed-panel" });
-  const side = h("div", { class: "card ed-side" }, tabsBar, panel);
+  const sheetHead = h("div", { class: "ed-sheet-head" }), dockTabs = h("div", { class: "ed-dock-tabs", role: "tablist" });
+  const side = h("div", { class: "card ed-side" }, V2 ? sheetHead : tabsBar, panel);
   // ---- Media tab: upload pictures and videos from the computer without leaving the designer.
   let uploading = false;
   const upLabel = h("div", { class: "small" }), upProg = h("div", {});
@@ -4200,6 +4265,21 @@ async function renderLayers(main, id, kind) {
         null);
     }
     panel.replaceChildren(...kids.filter(k => k != null && k !== false));
+    if (V2) drawDock();
+  }
+  // New layout: the row of big buttons under the design, and the panel they open.
+  const TAB_ICONS = { templates: "🧩", ai: "🪄", media: "🖼", backgrounds: "🎨", shapes: "⬛", widgets: "🕒", text: "🅣", specials: "⭐", ticker: "📰", effects: "✨", video: "📅" };
+  const TAB_SHORT = { video: "Scheduled", ai: "AI" };
+  function drawDock() {
+    const ed = side.closest(".ed");
+    if (ed) ed.classList.toggle("sheet-open", !!sheet);
+    dockTabs.replaceChildren(...TABS.map(([k, l]) => { const on = sheet === "tab" && tab === k;
+      return h("button", { type: "button", role: "tab", class: on ? "on" : "", "aria-selected": String(on),
+        onclick: () => { if (on) sheet = null; else { tab = k; sheet = "tab"; } drawSide(); drawToolbar(); } },
+        h("span", { class: "ed-dock-ic", "aria-hidden": "true" }, TAB_ICONS[k] || "•"), h("span", {}, TAB_SHORT[k] || l)); }));
+    const title = sheet === "more" ? "More options" : (TABS.find(([k]) => k === tab) || ["", ""])[1];
+    sheetHead.replaceChildren(h("strong", {}, title), h("button", { type: "button", class: "small icon-btn", title: "Close", "aria-label": "Close", onclick: () => { sheet = null; drawSide(); drawToolbar(); } }, "✕"));
+    if (sheet === "more") { moreBox.replaceChildren(...(isSel("block") ? fullTools() : []).filter(k => k != null && k !== false)); panel.prepend(moreBox); }
   }
 
   function specialsPanel() {
@@ -4278,6 +4358,13 @@ async function renderLayers(main, id, kind) {
       h("label", { class: "tb-num" }, "Timeline length (s)", cycleIn), lenPick, fitBtn,
       h("span", { class: "small muted" }, "On the TV, timed text and pictures repeat every " + "this many seconds.")),
     tlBody);
+  // New layout: the timeline folds to one line (play, time); "▴ Timeline" opens it. Remembered on this device.
+  const TL_KEY = "sg-ed-tl";
+  let tlOpen = false;
+  try { tlOpen = localStorage.getItem(TL_KEY) === "1"; } catch (_) { /* closed */ }
+  const tlTog = h("button", { type: "button", class: "small tl-keep tl-tog", onclick: () => { tlOpen = !tlOpen; try { localStorage.setItem(TL_KEY, tlOpen ? "1" : "0"); } catch (_) { /* not remembered */ } drawTlTog(); } });
+  function drawTlTog() { timeline.classList.toggle("tl-open", tlOpen); tlTog.textContent = tlOpen ? "▾ Hide timeline" : "▴ Timeline"; tlTog.setAttribute("aria-expanded", String(tlOpen)); }
+  if (V2) { playBtn.classList.add("tl-keep"); timeLabel.classList.add("tl-keep"); timeline.querySelector(".tl-head").append(tlTog); drawTlTog(); }
 
   function updatePlayhead() {
     const len = T();
@@ -4744,11 +4831,13 @@ async function renderLayers(main, id, kind) {
     sPps = clampN(130 / minLen, 4, 40);
     sHead.replaceChildren(playBtn, timeLabel,
       h("button", { type: "button", class: "small primary", onclick: () => {
-        addingSlide = true; tab = "templates"; drawSide();
+        addingSlide = true; openTab("templates");
         toast("Pick a template: it's added at the end of the timeline.");
-        const sd = side.getBoundingClientRect(); if (sd.top < 0 || sd.top > innerHeight - 80) side.scrollIntoView({ behavior: "smooth", block: "start" });
+        const sd = side.getBoundingClientRect(); if (!V2 && (sd.top < 0 || sd.top > innerHeight - 80)) side.scrollIntoView({ behavior: "smooth", block: "start" });
       } }, "➕ Add template"),
-      h("span", { class: "small muted" }, list.length > 1 ? list.length + " slides, " + fmtT(total) + " in all. They play one after another, then start over." : "Add templates to show them one after another."));
+      h("span", { class: "small muted" }, list.length > 1 ? list.length + " slides, " + fmtT(total) + " in all. They play one after another, then start over." : "Add templates to show them one after another."),
+      ...(V2 ? [tlTog] : []));
+    if (V2) sHead.children[2].classList.add("tl-keep");
     const step = total <= 20 ? 2 : total <= 60 ? 5 : total <= 180 ? 15 : total <= 600 ? 60 : 300;
     const ticks = [];
     for (let t = 0; t < total; t += step) ticks.push(h("span", { class: "stl-tick", style: "left:" + (t * sPps) + "px" }, fmtT(t)));
@@ -4943,7 +5032,7 @@ async function renderLayers(main, id, kind) {
     }
     // Widgets: drag a bar anywhere on its row to set when it shows; drag its ends to make it longer or shorter.
     const wHead = row("Widgets", null, false, null, [], true);
-    wHead.querySelector(".tl-name").append(h("button", { type: "button", class: "tl-add", title: "Put a widget on the screen", onclick: e => { e.stopPropagation(); tab = "widgets"; drawSide(); } }, "+"));
+    wHead.querySelector(".tl-name").append(h("button", { type: "button", class: "tl-add", title: "Put a widget on the screen", onclick: e => { e.stopPropagation(); openTab("widgets"); } }, "+"));
     rows.push(wHead);
     trackRows("widgets", isW);
     if (!L.text.blocks.some(isW)) rows.push(row("", null, false, null, [h("span", { class: "tl-empty" }, "No widgets yet. Tap + (or the Widgets tab) to put a clock, the weather, news… on the screen.")]));
@@ -5021,6 +5110,7 @@ async function renderLayers(main, id, kind) {
   const onKey = e => {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || "") || e.target.isContentEditable || document.querySelector("dialog[open]")) return;
     if (e.key === "Escape") closeMenu();
+    if (e.key === "Escape" && V2 && full && !isSel("block") && !multi.size) { setFull(false); return; }
     const mod = e.ctrlKey || e.metaKey, k = (e.key || "").toLowerCase();
     if (mod) {
       // Text highlighted on the page: let the browser copy it as usual.
@@ -5047,9 +5137,56 @@ async function renderLayers(main, id, kind) {
   };
   document.addEventListener("keydown", onKey);
 
-  main.replaceChildren(
-    h("a", { href: isSlide ? (state.slideBack || base() + "/widgets") : base() + path, class: "back" }, "← " + (isSlide ? "Back" : s.name)),
-    pageHead("Design", (isCh ? "Channel " : isSlide ? "Slide " : isWall ? "Video wall " + wallSize(s) + " · " : "") + s.name + " · " + clientName(), autoBox, saveBtn),
+  const backHref = isSlide ? (state.slideBack || base() + "/widgets") : base() + path;
+  const subTitle = (isCh ? "Channel " : isSlide ? "Slide " : isWall ? "Video wall " + wallSize(s) + " · " : "") + s.name + " · " + clientName();
+  /** Switch between the new and the old designer layout (after saving or dropping changes). */
+  const switchLayout = async toNew => {
+    if (!(await settleLeave())) return;
+    state.leaveGuard = null; window.onbeforeunload = null;
+    try { localStorage.setItem(ED_LAYOUT_KEY, toNew ? "new" : "classic"); } catch (_) { /* private window */ }
+    location.reload();
+  };
+  // Full screen (new layout): only the design, with a small floating bar.
+  let full = false;
+  function setFull(on) {
+    full = on; const root = document.documentElement;
+    root.classList.toggle("ed-full", on);
+    try {
+      if (on && root.requestFullscreen && !document.fullscreenElement) root.requestFullscreen().catch(() => {});
+      else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    } catch (_) { /* the page still fills the window */ }
+  }
+  const onFs = () => { if (!document.fullscreenElement && full) setFull(false); };
+  let onDocDown = null;
+  if (V2) {
+    const arV = String(isWall ? (s.cols + (s.cols - 1) * (s.bezel || 0) / 100) / (s.rows * 9 / 16 + (s.rows - 1) * (s.bezel || 0) / 100) : portrait ? 9 / 16 : 16 / 9);
+    const edMenu = h("div", { class: "card ed-menu", hidden: true },
+      gBar,
+      h("div", { class: "ed-menu-row" }, autoBox),
+      h("div", { class: "ed-menu-row" }, modeSwitch(), h("button", { type: "button", class: "small", onclick: () => switchLayout(false) }, "Use the old layout")));
+    const menuBtn = h("button", { type: "button", class: "small icon-btn", title: "More: guides, rulers, lining up and settings", "aria-label": "More", "aria-haspopup": "menu",
+      onclick: () => { edMenu.hidden = !edMenu.hidden; } }, "⋯");
+    onDocDown = e => { if (!edMenu.hidden && !e.target.closest(".ed-menu-wrap") && !e.target.closest(".ctx-menu") && !e.target.closest("dialog")) edMenu.hidden = true; };
+    document.addEventListener("pointerdown", onDocDown, true);
+    document.addEventListener("fullscreenchange", onFs);
+    const topBar = h("div", { class: "ed-top" },
+      h("a", { href: backHref, class: "ed-back", title: "Back", "aria-label": "Back" }, "←"),
+      h("div", { class: "ed-top-title" }, h("strong", {}, "Design"), h("span", { class: "small muted" }, subTitle)),
+      topEdit,
+      h("button", { type: "button", class: "small icon-btn", title: "Full screen: only the design", "aria-label": "Full screen", onclick: () => setFull(true) }, "⛶"),
+      h("span", { class: "ed-menu-wrap" }, menuBtn, edMenu), saveBtn);
+    const floatBar = h("div", { class: "ed-float" },
+      h("button", { type: "button", class: "small", onclick: () => setFull(false) }, "✕ Exit full screen"), floatEdit,
+      h("button", { type: "button", class: "small primary", onclick: () => saveDesign(false).catch(fail) }, "Save"));
+    document.documentElement.classList.add("ed-v2");
+    main.replaceChildren(h("div", { class: "ed v2" + (SIMPLE ? " simple" : "") + (portrait ? " pt" : ""), style: "--ar:" + arV },
+      topBar,
+      h("div", { class: "card ed-stage" }, floatBar, holBar, h("div", { class: "ed-fit" }, zoomBox), zoomChip),
+      side,
+      h("div", { class: "ed-dock" }, toolbar, timeline, dockTabs)));
+  } else main.replaceChildren(
+    h("a", { href: backHref, class: "back" }, "← " + (isSlide ? "Back" : s.name)),
+    pageHead("Design", subTitle, h("button", { type: "button", class: "small", onclick: () => switchLayout(true) }, "✨ Try the new layout"), autoBox, saveBtn),
     h("div", { class: "ed" + (pinStage ? " pin-stage" : "") + (SIMPLE ? " simple" : "") },
       toolbar, side,
       h("div", { class: "card ed-stage" }, holBar, gBar, zoomBox,
@@ -5081,7 +5218,9 @@ async function renderLayers(main, id, kind) {
   const stop = () => {
     if (location.hash === myHash) return; // still here (e.g. "Keep editing" on unsaved changes)
     // Leaving the design: the page goes back to normal (the choice is remembered for next time).
-    document.documentElement.classList.remove("ed-hide-nav", "ed-roomy"); window.removeEventListener("wheel", onWheel); window.removeEventListener("resize", setNavH);
+    document.documentElement.classList.remove("ed-hide-nav", "ed-roomy", "ed-v2", "ed-full"); window.removeEventListener("wheel", onWheel);
+    if (onDocDown) document.removeEventListener("pointerdown", onDocDown, true);
+    document.removeEventListener("fullscreenchange", onFs); if (full && document.fullscreenElement) document.exitFullscreen().catch(() => {}); window.removeEventListener("resize", setNavH);
     finishTyping(); closeMenu(); clearTimeout(histT); setPlaying(false); if (overlay) overlay.destroy(); document.removeEventListener("keydown", onKey); document.removeEventListener("selectionchange", onSelChange); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("hashchange", stop); };
   window.addEventListener("hashchange", stop);
 }
