@@ -3556,6 +3556,46 @@ async function renderLayers(main, id, kind) {
   // ---------- spacing (letter spacing sideways, line spacing up and down) ----------
   // For the whole text, or only the part highlighted in the "Selected text" box.
   let spacingOpen = false, textBox = null, curveOpen = false, gradOpen = false;
+  // ---------- one option panel at a time, shown in place of the toolbar's buttons (the design keeps its size) ----------
+  let panelFor = null;
+  const PANEL_NAMES = { gradOpen: "🌈 Colour mix", olOpen: "🖍 Contour", depthOpen: "🧊 Depth", spacingOpen: "↔↕ Spacing & thickness", curveOpen: "◠ Curve" };
+  const openPanel = () => gradOpen ? "gradOpen" : olOpen ? "olOpen" : depthOpen ? "depthOpen" : spacingOpen ? "spacingOpen" : curveOpen ? "curveOpen" : "";
+  function closePanels() { gradOpen = olOpen = depthOpen = spacingOpen = curveOpen = false; }
+  function togglePanel(k) {
+    const was = openPanel() === k;
+    closePanels();
+    if (!was && k) {
+      if (k === "gradOpen") gradOpen = true; else if (k === "olOpen") olOpen = true; else if (k === "depthOpen") depthOpen = true;
+      else if (k === "spacingOpen") spacingOpen = true; else if (k === "curveOpen") curveOpen = true;
+      panelFor = isSel("block") ? L.text.blocks[sel.i] : null;
+    }
+    drawToolbar();
+  }
+  /** The toolbar's items: with a panel open, only "← Back" and that panel (no rows of buttons above it). */
+  function swapPanels(kids) {
+    kids = kids.filter(k => k != null && k !== false);
+    const isPanel = k => k.classList && (k.classList.contains("cv-panel") || k.classList.contains("sp-pop"));
+    const cur = isSel("block") && !multi.size ? L.text.blocks[sel.i] : null;
+    // Another item picked: its panels start closed.
+    if (openPanel() && cur !== panelFor) { closePanels(); return kids.filter(k => !isPanel(k)); }
+    const panels = kids.filter(isPanel);
+    const ed = toolbar.closest(".ed");
+    if (ed) ed.classList.remove("pcol-open");
+    if (!panels.length) { toolbar.classList.remove("swapped"); return kids; }
+    const head = h("div", { class: "tb-swap-head" },
+      h("button", { type: "button", class: "small", title: V2 ? "Close" : "Back to all the tools", onclick: () => togglePanel("") }, V2 ? "✕ Close" : "← Back"),
+      h("strong", { class: "small" }, PANEL_NAMES[openPanel()] || ""));
+    // New layout on a wide screen: the panel opens in a column beside the design, which is limited by the screen's
+    // height there, so it keeps its size; the toolbar's buttons stay as they were.
+    if (V2 && ed && !sheet && matchMedia("(min-width: 901px)").matches) {
+      panelCol.replaceChildren(head, ...panels);
+      ed.classList.add("pcol-open");
+      toolbar.classList.remove("swapped");
+      return kids.filter(k => !isPanel(k));
+    }
+    toolbar.classList.add("swapped");
+    return [head, ...panels];
+  }
   // ---------- colour mix (gradient) for a text's letters or a shape's inside ----------
   function gradPanel(b) {
     const on = !!b.grad;
@@ -3859,6 +3899,7 @@ async function renderLayers(main, id, kind) {
 
   // ---------- toolbar ----------
   const toolbar = h("div", { class: "card ed-toolbar" });
+  const panelCol = h("div", { class: "card ed-pcol", role: "region", "aria-label": "Options" });
   // New layout: which panel is open (null, "tab" = a tab from the bottom row, "more" = More options for the selected item).
   let sheet = null;
   const moreBox = h("div", { class: "ed-more-tools" });
@@ -3902,8 +3943,8 @@ async function renderLayers(main, id, kind) {
           h("textarea", { rows: 2, maxlength: 600, oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); } }, b.text)),
         ...sizeBtns(b),
         colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Color"),
-        h("button", { type: "button", class: "small" + (gradOpen || b.grad ? " on" : ""), title: "Mix several colours across the letters", onclick: () => { gradOpen = !gradOpen; drawToolbar(); } }, "🌈 Colour mix"),
-        h("button", { type: "button", class: "small" + (olOpen || b.ol ? " on" : ""), title: "A coloured line round the letters, to make them stand out", onclick: () => { olOpen = !olOpen; drawToolbar(); } }, "🖍 Contour"),
+        h("button", { type: "button", class: "small" + (gradOpen || b.grad ? " on" : ""), title: "Mix several colours across the letters", onclick: () => togglePanel("gradOpen") }, "🌈 Colour mix"),
+        h("button", { type: "button", class: "small" + (olOpen || b.ol ? " on" : ""), title: "A coloured line round the letters, to make them stand out", onclick: () => togglePanel("olOpen") }, "🖍 Contour"),
         linkBtn(b), delBtn,
         h("span", { class: "small muted" }, "Drag it on the screen to move it."),
         gradOpen ? gradPanel(b) : null, olOpen ? outlinePanel(b) : null];
@@ -3920,8 +3961,8 @@ async function renderLayers(main, id, kind) {
       const lineOnly = !!(SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4]);
       return [h("strong", { class: "small" }, name), ...sizeBtns(b),
         lineOnly ? colorIn(b.stroke || "#ffffff", v => { b.stroke = v; change(); }, "Color") : colorIn(b.fill || "#ffffff", v => { b.fill = v; if (!b.fillOpacity) b.fillOpacity = 100; change(); }, "Color"),
-        lineOnly ? null : h("button", { type: "button", class: "small" + (gradOpen || b.grad ? " on" : ""), onclick: () => { gradOpen = !gradOpen; drawToolbar(); } }, "🌈 Colour mix"),
-        h("button", { type: "button", class: "small" + (depthOpen || b.dp ? " on" : ""), onclick: () => { depthOpen = !depthOpen; drawToolbar(); } }, "🧊 Depth"),
+        lineOnly ? null : h("button", { type: "button", class: "small" + (gradOpen || b.grad ? " on" : ""), onclick: () => togglePanel("gradOpen") }, "🌈 Colour mix"),
+        h("button", { type: "button", class: "small" + (depthOpen || b.dp ? " on" : ""), onclick: () => togglePanel("depthOpen") }, "🧊 Depth"),
         delBtn, h("span", { class: "small muted" }, "Drag it on the screen to move it."),
         gradOpen && !lineOnly ? gradPanel(b) : null, depthOpen ? depthPanel(b) : null];
     }
@@ -3939,10 +3980,12 @@ async function renderLayers(main, id, kind) {
   }
   function drawToolbar() {
     drawTStyle();
+    toolbar.classList.remove("swapped");
+    { const ed = toolbar.closest(".ed"); if (ed) ed.classList.remove("pcol-open"); panelCol.replaceChildren(); }
     if (cropping) { toolbar.replaceChildren(...cropBar()); return; }
     if (V2) return drawQuick();
-    if (SIMPLE) { toolbar.replaceChildren(...simpleTools()); return; }
-    toolbar.replaceChildren(...fullTools());
+    if (SIMPLE) { toolbar.replaceChildren(...swapPanels(simpleTools())); return; }
+    toolbar.replaceChildren(...swapPanels(fullTools()));
   }
   /** Every setting for what's selected (Expert mode's toolbar; in the new layout it's under ⚙ More options). */
   function fullTools() {
@@ -4008,11 +4051,11 @@ async function renderLayers(main, id, kind) {
           h("label", { class: "tb-num", title: "Box opacity" }, "Box", h("input", { type: "range", min: 0, max: 100, value: b.bgOpacity, style: "width:80px", oninput: upd(e => { b.bgOpacity = Number(e.target.value); }) })),
           h("label", { class: "tb-num", title: "Width in % of the screen (0 = fit the text)" }, "Width", h("input", { type: "number", min: 0, max: 100, step: 1, value: b.w || 0,
             oninput: upd(e => { b.w = clampN(Number(e.target.value) || 0, 0, 100); }) })),
-          tbBtn("↔↕ Spacing & thickness", spacingOpen, () => { spacingOpen = !spacingOpen; drawToolbar(); }, "Letter spacing (sideways), line spacing (up and down) and thickness (thin to heavy)"));
-        kids.push(tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours across the letters (a gradient)"),
-          tbBtn("🖍 Contour", olOpen || !!b.ol, () => { olOpen = !olOpen; drawToolbar(); }, "A coloured line round the letters, to make them stand out: thickness and colour"), linkBtn(b));
+          tbBtn("↔↕ Spacing & thickness", spacingOpen, () => togglePanel("spacingOpen"), "Letter spacing (sideways), line spacing (up and down) and thickness (thin to heavy)"));
+        kids.push(tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => togglePanel("gradOpen"), "Mix several colours across the letters (a gradient)"),
+          tbBtn("🖍 Contour", olOpen || !!b.ol, () => togglePanel("olOpen"), "A coloured line round the letters, to make them stand out: thickness and colour"), linkBtn(b));
         kids.push(...turnTools(b, true),
-          tbBtn("◠ Curve", curveOpen || !!b.curve, () => { curveOpen = !curveOpen; drawToolbar(); }, "Bend the words round a circle: the letters on the outside (an arch) or the inside (a smile), up to all the way round"));
+          tbBtn("◠ Curve", curveOpen || !!b.curve, () => togglePanel("curveOpen"), "Bend the words round a circle: the letters on the outside (an arch) or the inside (a smile), up to all the way round"));
         if (spacingOpen) kids.push(spacingPanel(b));
         if (curveOpen) kids.push(curvePanel(b));
         if (olOpen && !V2) kids.push(outlinePanel(b));
@@ -4039,8 +4082,8 @@ async function renderLayers(main, id, kind) {
           colorIn(b.stroke, v => { b.stroke = v; if (!b.sw) { b.sw = 0.4; drawToolbar(); } change(); drawSide(); }, "Border"),
           h("label", { class: "tb-num", title: "Border thickness" }, "Thickness", h("input", { type: "range", min: 0, max: 3, step: 0.05, value: b.sw || 0, style: "width:90px", oninput: upd(e => { b.sw = Number(e.target.value); }) })),
           ...turnTools(b, true),
-          SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4] ? null : tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours inside the shape (a gradient)"),
-          tbBtn("🧊 Depth", depthOpen || !!b.dp, () => { depthOpen = !depthOpen; drawToolbar(); }, "Make it look solid (3D): how far, which way and what colour"));
+          SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4] ? null : tbBtn("🌈 Colour mix", gradOpen || !!b.grad, () => togglePanel("gradOpen"), "Mix several colours inside the shape (a gradient)"),
+          tbBtn("🧊 Depth", depthOpen || !!b.dp, () => togglePanel("depthOpen"), "Make it look solid (3D): how far, which way and what colour"));
         if (depthOpen && !V2) kids.push(depthPanel(b));
         if (gradOpen && !V2 && !(SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4])) kids.push(gradPanel(b));
       } else {
@@ -4137,7 +4180,7 @@ async function renderLayers(main, id, kind) {
     const qb = (txt, on, fn, title) => h("button", { type: "button", class: "small" + (on ? " on" : ""), title: title || txt, onclick: fn }, txt);
     const sizeBtns = [qb(b.kind === "text" ? "A−" : "− Smaller", false, () => resizeBy(b, 1 / 1.15), "Smaller"), qb(b.kind === "text" ? "A+" : "+ Bigger", false, () => resizeBy(b, 1.15), "Bigger")];
     const mixable = b.kind === "text" || (b.kind === "shape" && !(SignageOverlay.SHAPES[b.shape] && SignageOverlay.SHAPES[b.shape][4]));
-    const mix = mixable ? qb("🌈 Colour mix", gradOpen || !!b.grad, () => { gradOpen = !gradOpen; drawToolbar(); }, "Mix several colours (a gradient)") : null;
+    const mix = mixable ? qb("🌈 Colour mix", gradOpen || !!b.grad, () => togglePanel("gradOpen"), "Mix several colours (a gradient)") : null;
     let kids;
     if (b.kind === "text") {
       kids = [h("textarea", { class: "ed-q-words", rows: 1, maxlength: 600, "aria-label": "Words", oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); } }, b.text),
@@ -4148,7 +4191,7 @@ async function renderLayers(main, id, kind) {
         ...sizeBtns, colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Colour"), mix,
         qb("B", !!b.bold, () => { b.bold = !b.bold; b.wt = 0; change(); drawToolbar(); }, "Bold"),
         ...[["left", "⇤"], ["center", "↔"], ["right", "⇥"]].map(([a, l]) => qb(l, b.align === a, () => { b.align = b.align === a ? "" : a; change(); drawToolbar(); }, "Align " + a)),
-        qb("🖍 Contour", olOpen || !!b.ol, () => { olOpen = !olOpen; drawToolbar(); }, "A coloured line round the letters"), linkBtn(b)];
+        qb("🖍 Contour", olOpen || !!b.ol, () => togglePanel("olOpen"), "A coloured line round the letters"), linkBtn(b)];
     } else if (b.kind === "image") {
       kids = [h("strong", { class: "small" }, "🖼 Picture"), ...sizeBtns, qb("↻ Turn", false, () => turnSel(90), "Turn a quarter to the right"),
         qb("⇋ Flip", !!b.fh, () => flipSel("h"), "Mirror it sideways"), qb("✂ Crop", !!b.crop, () => cropPicture(b), "Keep only part of the picture")];
@@ -4156,7 +4199,7 @@ async function renderLayers(main, id, kind) {
       const name = b.kind === "video" ? "🎬 Video" : b.kind === "widget" ? "🧩 " + widgetLabel(b) : b.kind === "shape" ? "◆ " + shapeLabel(b) : "Item";
       kids = [h("strong", { class: "small" }, name), ...sizeBtns,
         b.kind === "shape" ? colorIn(b.fill || "#ffffff", v => { b.fill = v; if (!b.fillOpacity) b.fillOpacity = 100; change(); }, "Colour") : null, mix,
-        b.kind === "shape" ? qb("🧊 Depth", depthOpen || !!b.dp, () => { depthOpen = !depthOpen; drawToolbar(); }, "Make it look solid (3D)") : null];
+        b.kind === "shape" ? qb("🧊 Depth", depthOpen || !!b.dp, () => togglePanel("depthOpen"), "Make it look solid (3D)") : null];
     }
     kids.push(h("button", { type: "button", class: "small danger", title: "Delete", "aria-label": "Delete", onclick: () => removeSelected() }, "🗑"),
       SIMPLE ? null : h("button", { type: "button", class: "small ed-more-btn" + (sheet === "more" ? " on" : ""), onclick: () => { sheet = sheet === "more" ? null : "more"; drawSide(); drawToolbar(); } }, "⚙ More options"),
@@ -4173,7 +4216,7 @@ async function renderLayers(main, id, kind) {
     else if (!sel && !multi.size) kids = [h("span", { class: "small muted ed-q-hint" }, touchScreen() ? "Tap words or a picture on the design to change them. Double-tap text to type on it." : "Click words or a picture on the design to change them. Double-click text to type on it."),
       h("button", { type: "button", class: "small", onclick: addWords }, "✏️ + Add words")];
     else kids = SIMPLE ? simpleTools() : fullTools();
-    toolbar.replaceChildren(...kids.filter(k => k != null && k !== false));
+    toolbar.replaceChildren(...swapPanels(kids));
     if (sheet === "more") moreBox.replaceChildren(...(b ? fullTools() : []).filter(k => k != null && k !== false));
   }
 
@@ -5559,7 +5602,7 @@ async function renderLayers(main, id, kind) {
     main.replaceChildren(h("div", { class: "ed v2" + (SIMPLE ? " simple" : "") + (portrait ? " pt" : ""), style: "--ar:" + arV },
       topBar,
       h("div", { class: "card ed-stage" }, floatBar, holBar, h("div", { class: "ed-fit" }, zoomBox), zoomChip),
-      side,
+      side, panelCol,
       h("div", { class: "ed-dock" }, toolbar, timeline, dockTabs)));
   } else main.replaceChildren(
     h("a", { href: backHref, class: "back" }, "← " + (isSlide ? "Back" : s.name)),
