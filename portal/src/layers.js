@@ -169,7 +169,7 @@ function sanitizeLayers(input, checkImage) {
     const mediaId = x && x.mediaId ? Number(x.mediaId) : null;
     return {
       title: clip(x && x.title, 80),
-      price: clip(x && x.price, 20),
+      price: clip(x && x.price, 40),
       description: clip(x && x.description, 200),
       mediaId: mediaId && Number.isInteger(mediaId) && checkImage(mediaId) ? mediaId : null,
       days: num(x && x.days, 1, 127, 127),

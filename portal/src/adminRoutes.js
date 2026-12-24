@@ -588,6 +588,20 @@ router.delete("/channels/:id", (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- price list: prices designs show with tags like {price:ribeye} ----------
+const prices = require("./prices");
+const byWho = req => req.user.name || req.user.email;
+router.get("/prices", (req, res) => {
+  const cid = targetCustomer(req);
+  res.json({ prices: prices.listPrices(cid), keys: req.user.role === "admin" ? prices.listKeys(cid) : null });
+});
+router.post("/prices", (req, res) => res.status(201).json(prices.createPrice(targetCustomer(req), req.body, byWho(req))));
+router.patch("/prices/:id", (req, res) => res.json(prices.updatePrice(req.cid || null, intId(req.params.id), req.body, byWho(req))));
+router.delete("/prices/:id", (req, res) => { prices.deletePrice(req.cid || null, intId(req.params.id)); res.json({ ok: true }); });
+// Store keys let a store program (the inventory app on the store's PC) read and change this client's prices only.
+router.post("/price-keys", auth.requireAdmin, (req, res) => res.status(201).json(prices.createKey(targetCustomer(req), req.body.name)));
+router.delete("/price-keys/:id", auth.requireAdmin, (req, res) => { prices.deleteKey(targetCustomer(req), intId(req.params.id)); res.json({ ok: true }); });
+
 // ---------- video walls: one big picture across several screens ----------
 const wallQuery = `SELECT w.*, p.name AS playlist_name, cu.name AS customer_name FROM walls w
   LEFT JOIN playlists p ON p.id = w.playlist_id LEFT JOIN customers cu ON cu.id = w.customer_id WHERE 1=1`;

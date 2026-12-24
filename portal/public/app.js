@@ -200,6 +200,7 @@ async function loadCustomers() {
 
 // ---------- navigation ----------
 const ICONS = {
+  prices: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5" fill="currentColor"/></svg>',
   design: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.9 1.2-1.8-.5-1-.1-2.2 1.1-2.2H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7.5" r="1.2" fill="currentColor"/></svg>',
   dashboard: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>',
   screens: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/></svg>',
@@ -244,6 +245,7 @@ const clientRoutes = [
   [/^\/slides\/(\d+)$/, "design", (main, id) => renderLayers(main, id, "slide")],
   [/^\/media$/, "media", renderMedia],
   [/^\/widgets$/, "widgets", renderWidgets],
+  [/^\/prices$/, "prices", renderPrices],
   [/^\/logins$/, "logins", renderLogins]
 ];
 // Your team's main level.
@@ -294,6 +296,7 @@ function shell(section, inClient) {
       simple ? null : link(base() + "/channels", "channels", "Channels"),
       simple ? null : link(base() + "/walls", "walls", "Video walls"),
       link(base() + "/design", "design", "Design"),
+      link(base() + "/prices", "prices", "Prices"),
       link(base() + "/screens", "screens", "Screens"),
       simple ? link(base() + "/media", "media", "Media library") : null,
       simple ? null : link(base() + "/monitoring", "monitoring", "Screen Monitoring"),
@@ -456,6 +459,7 @@ const HELP_SUGGEST = {
   design: ["How do I start from a template?", "How do I add a clock or the weather?", "How do I make pictures take turns?"],
   media: ["Which video format works best?", "How do I add a web page?"],
   widgets: ["How do I add a clock or weather?", "How do I add a QR code?"],
+  prices: ["How do I put a price on a design?", "How do prices update from my register?"],
   walls: ["How do I set up a video wall?", "How do I line up the picture across TV frames?"],
   wall: ["How do I add Santa flying across the wall?", "Why doesn't my widget show on the wall?"],
   channels: ["What is a channel?", "How do I put several screens on one channel?"],
@@ -1567,7 +1571,7 @@ async function renderLayers(main, id, kind) {
   let removedTpl = [];
   const loadTemplates = () => api("GET", "/layer-templates?withRemoved=1").then(r => { removedTpl = r.removed || []; return r.templates; });
   let [s, media, templates, aiStatus] = await Promise.all([api("GET", path), api("GET", "/media"),
-    loadTemplates().catch(() => []), api("GET", "/ai/status").catch(() => ({ enabled: false })), loadFonts()]);
+    loadTemplates().catch(() => []), api("GET", "/ai/status").catch(() => ({ enabled: false })), loadFonts(), loadPriceList(true)]);
   if (!isCh && s.channelId) {
     // This screen's layers come from its channel.
     main.replaceChildren(h("a", { href: base() + "/screens/" + id, class: "back" }, "← " + s.name),
@@ -1805,7 +1809,7 @@ async function renderLayers(main, id, kind) {
     if (overlay) overlay.destroy();
     lists();
     blockNodes = [];
-    overlay = SignageOverlay.render(pvOverlay, L, { time: () => playhead, onBlock: hookBlock, widgetData: widgetDataFor });
+    overlay = SignageOverlay.render(pvOverlay, withPrices(L), { time: () => playhead, onBlock: hookBlock, widgetData: widgetDataFor });
     paintHoliday();
     placeFrame();
   }
@@ -3939,8 +3943,9 @@ async function renderLayers(main, id, kind) {
     }
     const b = L.text.blocks[sel.i];
     if (b.kind === "text") {
-      return [h("label", { class: "simple-words" }, h("strong", { class: "small" }, "✏️ Words"),
-          h("textarea", { rows: 2, maxlength: 600, oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); } }, b.text)),
+      const swTa = h("textarea", { rows: 2, maxlength: 600, oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); } }, b.text);
+      return [h("label", { class: "simple-words" }, h("strong", { class: "small" }, "✏️ Words"), swTa),
+        priceButton(swTa, v => { const old = b.text; b.text = v; remapSpacing(b, old, b.text); change(); }),
         ...sizeBtns(b),
         colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Color"),
         h("button", { type: "button", class: "small" + (gradOpen || b.grad ? " on" : ""), title: "Mix several colours across the letters", onclick: () => togglePanel("gradOpen") }, "🌈 Colour mix"),
@@ -4597,6 +4602,7 @@ async function renderLayers(main, id, kind) {
               e.preventDefault();
               textMenu(e.clientX, e.clientY, b, s0, e0);
             } }, b.text)),
+          priceButton(textBox, v => { const old = b.text; b.text = v; remapSpacing(b, old, b.text); change(); }),
           looksFields(b), timingFields(b)));
       }
       if (tab === "text") kids.push(h("div", { class: "ed-presets" }, h("div", { class: "small muted", style: "margin-bottom:.4rem" }, "Add text"),
@@ -4707,7 +4713,10 @@ async function renderLayers(main, id, kind) {
       list.replaceChildren(...sp.items.map((it, i) => h("div", { class: "sub-item" },
         h("div", { class: "row" },
           field("Title", h("input", { value: it.title, maxlength: 80, placeholder: "e.g. Taco Tuesday", oninput: e => { it.title = e.target.value; change(); } })),
-          h("div", { class: "field", style: "flex:0 1 100px" }, h("label", {}, "Price"), h("input", { value: it.price, maxlength: 20, placeholder: "$2.99", oninput: e => { it.price = e.target.value; change(); } }))),
+          h("div", { class: "field", style: "flex:0 1 150px" }, h("label", {}, "Price"), (() => {
+            const pIn = h("input", { value: it.price, maxlength: 40, placeholder: "$2.99", oninput: e => { it.price = e.target.value; change(); } });
+            return h("div", { class: "row-inline" }, pIn, priceButton(pIn, v => { it.price = v; change(); }, true));
+          })())),
         field("Description", h("input", { value: it.description, maxlength: 200, placeholder: "optional", oninput: e => { it.description = e.target.value; change(); } })),
         field("Photo", h("select", { onchange: e => {
           const m = images.find(x => x.id === Number(e.target.value));
@@ -6624,6 +6633,180 @@ async function widgetDialog(type, existing, dlg = {}) {
 }
 
 const widgetName = type => type === "design" ? "Design slide" : (WIDGET_TYPES[type] || {}).name;
+// ---------- prices: a price list designs show with tags like {price:ribeye} ----------
+// The tags are filled in on the server for the TVs; here the designer preview fills them in from this list.
+const PRICE_TAG = /\{price:([A-Za-z0-9][A-Za-z0-9-]{0,29})\}/g;
+const priceState = { cid: null, list: [], keys: null, at: 0 };
+async function loadPriceList(force) {
+  if (!force && priceState.cid === state.cid && Date.now() - priceState.at < 30e3) return priceState.list;
+  try {
+    const r = await api("GET", "/prices");
+    Object.assign(priceState, { cid: state.cid, list: r.prices, keys: r.keys, at: Date.now() });
+  } catch (_) { if (priceState.cid !== state.cid) Object.assign(priceState, { cid: state.cid, list: [], keys: null, at: 0 }); }
+  return priceState.list;
+}
+/** A copy of a design with the price tags filled in (the design itself when it has none). */
+function withPrices(L) {
+  const json = JSON.stringify(L);
+  if (json.indexOf("{price:") < 0) return L;
+  const map = new Map(priceState.list.map(p => [p.key, p.shows]));
+  const fill = v => typeof v === "string" ? v.replace(PRICE_TAG, (_, k) => map.has(k.toLowerCase()) ? map.get(k.toLowerCase()) : "")
+    : Array.isArray(v) ? v.map(fill) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)])) : v;
+  return fill(JSON.parse(json));
+}
+const PRICE_SUFFIXES = [["", "Nothing after"], ["/lb", "/lb"], [" lb", " lb"], ["/kg", "/kg"], [" ea", " ea"], ["/ea", "/ea"], [" each", " each"], ["/dz", "/dz"]];
+function priceDialog(p) {
+  const custom = p && !PRICE_SUFFIXES.some(([v]) => v === p.suffix);
+  const sfx = h("select", { name: "suffix" }, PRICE_SUFFIXES.map(([v, l]) => h("option", { value: v, selected: p ? p.suffix === v : v === "" }, l)),
+    custom ? h("option", { value: p.suffix, selected: true }, p.suffix) : null);
+  const priceIn = h("input", { name: "price", inputmode: "decimal", value: p && p.price !== null ? p.price.toFixed(2) : "", placeholder: "6.99", maxlength: 10 });
+  const dollar = h("input", { type: "checkbox", name: "dollar", checked: !p || p.dollar });
+  const tagIn = h("input", { name: "key", value: p ? p.key : "", maxlength: 30, placeholder: "made from the name", pattern: "[A-Za-z0-9][A-Za-z0-9-]*" });
+  const sample = h("strong", {});
+  const show = () => { const n = Number(String(priceIn.value).replace(/[$,\s]/g, "")); sample.textContent = priceIn.value.trim() && Number.isFinite(n) ? (dollar.checked ? "$" : "") + n.toFixed(2) + sfx.value : "(nothing until it has a price)"; };
+  [priceIn, dollar, sfx].forEach(x => x.addEventListener(x.tagName === "SELECT" || x.type === "checkbox" ? "change" : "input", show));
+  show();
+  return dialog(p ? "Edit price" : "New price", h("div", {},
+    field("Name", h("input", { name: "name", required: true, maxlength: 80, value: p ? p.name : "", placeholder: "e.g. Ribeye" })),
+    h("div", { class: "row-inline", style: "gap:.75rem;align-items:flex-end;flex-wrap:wrap" },
+      field("Price", priceIn), field("After the price", sfx),
+      h("label", { class: "check-row", style: "margin-bottom:.6rem" }, dollar, "$ sign")),
+    h("p", { class: "small muted" }, "The TV shows: ", sample),
+    p && p.linked ? h("p", { class: "small" }, "🔗 Kept up to date from the register item ", h("strong", {}, p.linked.name || p.linked.code),
+      " (" + p.linked.code + "). A price typed here is replaced the next time that item's price changes in the register.") : null,
+    field("Tag", tagIn),
+    h("p", { class: "small muted" }, p ? "Changing the tag breaks designs that use the old one: change them too." : "Designs show this price with its tag, like {price:ribeye}. Leave it empty to make one from the name.")),
+  { onSubmit: fd => {
+    const b = { name: fd.get("name"), price: fd.get("price"), suffix: fd.get("suffix"), dollar: fd.get("dollar") === "on" };
+    if (fd.get("key")) b.key = fd.get("key");
+    return p ? api("PATCH", "/prices/" + p.id, b) : api("POST", "/prices", b);
+  } });
+}
+function copyTag(tag) {
+  const done = () => toast("Copied " + tag + ". Paste it into words on a design.");
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(tag).then(done, () => toast(tag));
+  else toast(tag);
+}
+async function renderPrices(main) {
+  await loadPriceList(true);
+  let q = "";
+  const body = h("tbody", {});
+  const drawRows = () => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = priceState.list.filter(p => words.every(w => (p.name + " " + p.key + " " + (p.linked ? p.linked.name + " " + p.linked.code : "")).toLowerCase().includes(w)));
+    body.replaceChildren(...rows.map(p => h("tr", {},
+      h("td", {}, h("strong", {}, p.name)),
+      h("td", {}, h("button", { type: "button", class: "small tag-chip", title: "Copy the tag", onclick: () => copyTag(p.tag) }, p.tag)),
+      h("td", { class: "price-shows" }, p.shows || h("span", { class: "muted" }, "no price")),
+      h("td", { class: "small" }, p.linked ? h("span", { title: "Updated by the register" }, "🔗 " + (p.linked.name || p.linked.code), h("div", { class: "muted" }, "Item " + p.linked.code)) : h("span", { class: "muted" }, "Typed here")),
+      h("td", { class: "small" }, p.usedIn ? p.usedIn + (p.usedIn === 1 ? " design" : " designs") : h("span", { class: "muted" }, "Not used")),
+      h("td", { class: "small muted", title: p.changedBy ? "By " + p.changedBy : "" }, ago(p.updatedAt), p.changedBy ? h("div", {}, p.changedBy) : null),
+      h("td", { style: "text-align:right;white-space:nowrap" },
+        h("button", { class: "small", onclick: async () => { if (await priceDialog(p)) { toast("Saved. TVs showing it change within 30 seconds."); route(); } } }, "Edit"), " ",
+        h("button", { class: "small danger", onclick: async () => {
+          if (!await confirmDlg("Delete “" + p.name + "”?", p.usedIn ? "It's on " + p.usedIn + (p.usedIn === 1 ? " design" : " designs") + ": the price disappears from those screens." : "It isn't on any design.")) return;
+          try { await api("DELETE", "/prices/" + p.id); toast("Deleted."); route(); } catch (e) { fail(e); }
+        } }, "Delete")))));
+    if (!rows.length) body.append(h("tr", {}, h("td", { colspan: 7, class: "muted" }, "No price matches “" + q + "”.")));
+  };
+  const add = async () => { if (await priceDialog()) { toast("Price added. Put it on a design with 💲 Insert price."); route(); } };
+  const list = priceState.list;
+  main.replaceChildren(
+    pageHead("Prices", clientName() + " · prices your designs show", h("button", { class: "primary", onclick: add }, "+ New price")),
+    h("div", { class: "card" },
+      h("p", { style: "margin-top:0" }, "Put a price on a design with its tag, like ", h("code", {}, "{price:ribeye}"),
+        ". In the designer, click the words and press ", h("strong", {}, "💲 Insert price"), "."),
+      h("p", { class: "small muted", style: "margin-bottom:0" }, "Change a price here, or let your store's register keep it up to date (see Store connection below): every TV showing it changes within 30 seconds.")),
+    list.length ? h("div", { class: "card table-wrap" },
+      list.length > 8 ? h("input", { type: "search", placeholder: "Search prices…", style: "max-width:320px;margin-bottom:.75rem", oninput: e => { q = e.target.value; drawRows(); } }) : null,
+      h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Tag"), h("th", {}, "Shows"), h("th", {}, "Comes from"), h("th", {}, "Used on"), h("th", {}, "Changed"), h("th", {}))), body))
+      : h("div", { class: "card empty" }, h("p", {}, "No prices yet. Add one for each item your screens show, like Ribeye or Chicken thighs."), h("button", { class: "primary", onclick: add }, "+ New price")),
+    priceState.keys ? storeCard(priceState.keys) : null);
+  drawRows();
+  // Prices sent by the register show up here without reloading.
+  state.timer = setInterval(async () => {
+    if (document.querySelector("dialog[open]")) return;
+    const before = JSON.stringify(priceState.list);
+    await loadPriceList(true);
+    if (JSON.stringify(priceState.list) !== before && location.hash.endsWith("/prices")) drawRows();
+  }, 30e3);
+}
+/** Store connection: keys for the inventory app on the store's PC (admins only). */
+function storeCard(keys) {
+  const make = async () => {
+    const r = await dialog("Make a store key", h("div", {},
+      h("p", { class: "small muted" }, "The inventory app on the store's PC uses this key to keep these prices in step with the register. It can only read and change this price list, nothing else."),
+      field("Name", h("input", { name: "name", maxlength: 60, value: "Store PC", required: true }))),
+    { submit: "Make key", onSubmit: fd => api("POST", "/price-keys", { name: fd.get("name") }) });
+    if (!r) return;
+    const keyBox = h("input", { readonly: true, value: r.key, style: "width:100%;font-family:monospace", onfocus: e => e.target.select() });
+    const urlBox = h("input", { readonly: true, value: location.origin, style: "width:100%;font-family:monospace", onfocus: e => e.target.select() });
+    const copy = v => navigator.clipboard && navigator.clipboard.writeText(v).then(() => toast("Copied."), () => {});
+    await dialog("Your store key", h("div", {},
+      h("p", {}, "In the inventory app on the store's PC, open ", h("strong", {}, "Tools → Signage prices"), " and paste these two:"),
+      field("Signage address", h("div", { class: "row-inline" }, urlBox, h("button", { type: "button", class: "small", onclick: () => copy(location.origin) }, "Copy"))),
+      field("Store key", h("div", { class: "row-inline" }, keyBox, h("button", { type: "button", class: "small", onclick: () => copy(r.key) }, "Copy"))),
+      h("p", { class: "small", style: "color:var(--danger,#b91c1c)" }, "Copy the key now: it's only shown this once. If it's lost, delete it and make a new one.")),
+    { submit: "Done" });
+    route();
+  };
+  return h("div", { class: "card" },
+    h("div", { class: "page-head", style: "margin-bottom:.5rem" },
+      h("div", {}, h("h2", { style: "margin:0" }, "Store connection"), h("div", { class: "small muted" }, "Let the inventory app on the store's PC send register prices here")),
+      h("button", { class: "small primary", onclick: make }, "+ Make a store key")),
+    keys.length ? h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {}, keys.map(k => h("tr", {},
+      h("td", {}, h("strong", {}, k.name), h("div", { class: "small muted" }, "Key ending …" + k.hint)),
+      h("td", { class: "small" }, k.lastUsedAt ? "Last used " + ago(k.lastUsedAt) : h("span", { class: "muted" }, "Not used yet")),
+      h("td", { style: "text-align:right" }, h("button", { class: "small danger", onclick: async () => {
+        if (!await confirmDlg("Delete the key “" + k.name + "”?", "The store PC using it stops updating prices until it gets a new key.")) return;
+        try { await api("DELETE", "/price-keys/" + k.id); toast("Deleted."); route(); } catch (e) { fail(e); }
+      } }, "Delete")))))))
+      : h("p", { class: "muted small" }, "No store keys yet. Make one, then paste it in the inventory app on the store's PC (Tools → Signage prices)."));
+}
+/** 💲 Insert price: puts a price tag where the cursor is in a words box. */
+function priceButton(input, apply, compact) {
+  return h("button", { type: "button", class: "small", title: "Put a price from your price list here. It changes on the TV when the price changes.",
+    onclick: () => pricePicker(tag => {
+      const v = input.value, a = input.selectionStart == null ? v.length : input.selectionStart, z = input.selectionEnd == null ? a : input.selectionEnd;
+      // A special's price box holds just the price.
+      const nv = compact ? tag : v.slice(0, a) + tag + v.slice(z);
+      input.value = nv; apply(nv);
+      const at = compact ? nv.length : a + tag.length;
+      input.focus(); try { input.setSelectionRange(at, at); } catch (_) {}
+    }) }, compact ? "💲" : "💲 Insert price");
+}
+async function pricePicker(onPick) {
+  await loadPriceList(true);
+  let q = "";
+  const listBox = h("div", { class: "price-pick" });
+  let d;
+  const pick = p => { d.close(); onPick(p.tag); toast("Added " + p.name + ". The TV shows " + (p.shows || "nothing until it has a price") + "."); };
+  const draw = () => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = priceState.list.filter(p => words.every(w => (p.name + " " + p.key).toLowerCase().includes(w)));
+    listBox.replaceChildren(...rows.map(p => h("button", { type: "button", class: "price-pick-row", onclick: () => pick(p) },
+      h("span", {}, p.name, p.linked ? h("span", { class: "small muted" }, " 🔗") : null), h("strong", {}, p.shows || "—"))));
+    if (!rows.length) listBox.append(h("p", { class: "muted small" }, priceState.list.length ? "No price matches." : "Your price list is empty."));
+  };
+  const search = h("input", { type: "search", placeholder: "Search prices…", oninput: e => { q = e.target.value; draw(); } });
+  d = h("dialog", {}, h("form", { method: "dialog", onsubmit: e => e.preventDefault() },
+    h("h2", {}, "Insert a price"),
+    h("p", { class: "small muted" }, "The price on the TV changes by itself when it changes on the Prices page or in the register."),
+    search, listBox,
+    h("div", { class: "dlg-actions" },
+      h("button", { type: "button", onclick: async () => {
+        d.close();
+        const p = await priceDialog();
+        if (p) { await loadPriceList(true); onPick(p.tag); toast("Price added."); }
+      } }, "+ New price"),
+      h("button", { type: "button", onclick: () => d.close() }, "Cancel"))));
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d);
+  d.showModal();
+  draw();
+  search.focus();
+}
+
 async function renderWidgets(main) {
   const media = (await api("GET", "/media")).filter(m => m.kind === "widget" && !(m.widget && m.widget.type === "design")); // design slides are listed in the Media library and Design, not here
   main.replaceChildren(

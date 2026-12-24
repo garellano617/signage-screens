@@ -72,6 +72,8 @@ function createApp() {
 
   // Player API (bearer token).
   app.use("/api/player", playerRoutes);
+  // Store programs (the inventory app on a store PC) keep the price list in step with the register (store key).
+  app.use("/api/store", require("./prices").storeRouter);
 
   // Media files are named by random id, so they never change: cache forever. Players fetch these without login.
   app.use("/media", express.static(path.join(DATA_DIR, "media"), { immutable: true, maxAge: "365d", index: false }));

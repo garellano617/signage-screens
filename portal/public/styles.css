@@ -1121,3 +1121,12 @@ html.ed-full .ed.v2 .ed-fit { flex: 1 1 auto; display: flex; align-items: center
   .ed-pcol .cv-panel, .ed-pcol .sp-pop { flex: none; }
   .ed-pcol .ge-palette { grid-template-columns: repeat(8, 1fr); }
 }
+
+/* Prices page and price picker */
+.row-inline { display: flex; gap: .4rem; align-items: center; }
+.row-inline > input { flex: 1; min-width: 0; }
+.tag-chip { font-family: ui-monospace, Consolas, monospace; font-size: .78rem; }
+.price-shows { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.price-pick { display: flex; flex-direction: column; gap: .25rem; max-height: 50vh; overflow: auto; margin: .6rem 0; min-width: min(420px, 80vw); }
+.price-pick-row { display: flex; justify-content: space-between; gap: 1rem; text-align: left; padding: .5rem .7rem; }
+.price-pick-row strong { font-variant-numeric: tabular-nums; }

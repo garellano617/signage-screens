@@ -327,6 +327,37 @@ CREATE TABLE IF NOT EXISTS app_crashes (
 );
 `);
 
+// Price list: prices a design shows with a tag like {price:ribeye}. A store program (with a store key) can keep them
+// in step with the store's register; linked_code / linked_name say which register item a price comes from.
+db.exec(`
+CREATE TABLE IF NOT EXISTS price_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  cents INTEGER,
+  dollar INTEGER NOT NULL DEFAULT 1,
+  suffix TEXT NOT NULL DEFAULT '',
+  linked_code TEXT,
+  linked_name TEXT,
+  changed_by TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (customer_id, key)
+);
+CREATE TABLE IF NOT EXISTS price_keys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  hint TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER,
+  last_ip TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS price_keys_customer ON price_keys(customer_id);
+`);
+
 /** Runs fn inside a transaction (rolls back if it throws). */
 function tx(fn) {
   db.exec("BEGIN IMMEDIATE");

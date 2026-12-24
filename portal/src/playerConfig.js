@@ -4,6 +4,7 @@ const { all, get, now } = require("./db");
 const { parseLayers, withImages, sanitizeLayers, attachImage, applyHolidays, withFonts } = require("./layers");
 const Holidays = require("../public/holidays");
 const trial = require("./trial");
+const { fillPrices } = require("./prices");
 
 /** Today's date on this TV: its own time zone (from its check-ins), or BUSINESS_TZ, or US Eastern. */
 function screenToday(screen) {
@@ -134,6 +135,7 @@ function buildConfig(screen) {
       layers: wallLayers(wall, screen),
       wall: { id: wall.id, cols: wall.cols, rows: wall.rows, col: screen.wall_col, row: screen.wall_row, bezel: wall.bezel, fit: wall.fit }
     };
+    fillPrices(cfg, screen.customer_id);
     cfg.version = crypto.createHash("sha1").update(JSON.stringify(cfg)).digest("hex");
     return cfg;
   }
@@ -146,6 +148,7 @@ function buildConfig(screen) {
     schedules,
     layers: withFonts(muteIfSilent(designOnly(withImages(designToday(channel ? channel.layers_json : screen.layers_json, screen), imageMedia, widgetMedia, videoMedia)), screen), fontFor(screen.customer_id))
   };
+  fillPrices(cfg, screen.customer_id);
   cfg.version = crypto.createHash("sha1").update(JSON.stringify(cfg)).digest("hex");
   return cfg;
 }
