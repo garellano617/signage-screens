@@ -154,6 +154,8 @@ Shows each client's plan, monthly amount and paid / overdue status from the bill
 
 **Back to the sign:** if another app opens over the sign (YouTube, Netflix, Home…) without someone leaving with Back ×3 or Exit, the player comes back by itself within a few seconds, kiosk mode or not. Android only allows this when the **remote lock** (above) is on, or **Allow auto-start** on boxes that offer it. The screen's page shows **Back to the sign after another app opens: Yes / No**.
 
+**App updates on Amazon Fire TV Sticks:** a Fire TV Stick can't install updates by itself, so instead of popping Android's "Install this update?" screen over the sign, the player downloads the update and waits. The screen's page shows **Update ready on the TV**. When it suits you, press **Back 3 times** on the remote and pick **⬆ Update app**, then **Install**. On a Fire TV Stick, Back 3 times opens this menu (update, portal address, exit…) instead of leaving the player.
+
 **Kiosk mode without device owner** (player menu → Kiosk mode): the player is the home screen, so it also opens when the TV turns on. The other app may show for a moment; to stop those buttons completely, use device owner (below). The player leaves Android's update and settings screens alone.
 
 ### Device owner (optional: locked kiosk, silent updates)

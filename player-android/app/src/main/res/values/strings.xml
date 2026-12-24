@@ -26,5 +26,8 @@
     <string name="remote_lock_how">Pick \"Premier Signage remote lock\" and turn it on. If it\'s greyed out: Settings → Apps → Premier Signage → ⋮ → Allow restricted settings, then try again.</string>
     <string name="menu_autostart">Allow auto-start (display over other apps)</string>
     <string name="menu_exit">Exit player</string>
+    <string name="back_to_menu">Press Back %1$d more time(s) for the menu</string>
+    <string name="menu_update">⬆ Update app (a new version is ready)</string>
+    <string name="update_failed_menu">The update couldn\'t open. It will download again in a moment.</string>
     <string name="back_to_exit">Press Back %1$d more time(s) to exit · hold Back 3 seconds for the menu</string>
 </resources>

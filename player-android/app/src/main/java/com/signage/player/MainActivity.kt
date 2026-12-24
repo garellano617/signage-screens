@@ -584,12 +584,15 @@ class MainActivity : ComponentActivity() {
                 backPresses.addLast(now)
                 while (backPresses.isNotEmpty() && now - backPresses.first() > 3_000) backPresses.removeFirst()
                 backToast?.cancel()
+                // Fire TV: Back ×3 opens the menu (update app, exit…) instead of leaving straight away.
+                val fire = Updater.isFireTv(this)
                 if (backPresses.size >= 3) {
                     backPresses.clear()
-                    finishAffinity(); exitProcess(0)
+                    if (fire) { if (!dialogOpen) showMenu() } else { finishAffinity(); exitProcess(0) }
+                    return true
                 }
                 val left = 3 - backPresses.size
-                backToast = Toast.makeText(this, getString(R.string.back_to_exit, left), Toast.LENGTH_SHORT).also { it.show() }
+                backToast = Toast.makeText(this, getString(if (fire) R.string.back_to_menu else R.string.back_to_exit, left), Toast.LENGTH_SHORT).also { it.show() }
             }
             return true
         }
@@ -609,7 +612,12 @@ class MainActivity : ComponentActivity() {
         packageManager.getComponentEnabledSetting(homeAlias) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 
     private fun showMenu() {
-        val options = mutableListOf<Pair<String, () -> Unit>>(getString(R.string.menu_server) to { showSetup() })
+        val options = mutableListOf<Pair<String, () -> Unit>>()
+        // An update downloaded and waiting (Fire TV): first in the list.
+        if (Updater.updateWaiting) options += getString(R.string.menu_update) to {
+            if (!Updater.installWaiting(this)) Toast.makeText(this, R.string.update_failed_menu, Toast.LENGTH_LONG).show()
+        }
+        options += getString(R.string.menu_server) to { showSetup() }
         if (!BuildConfig.AMAZON) options += getString(if (kioskEnabled()) R.string.menu_kiosk_off else R.string.menu_kiosk_on) to { toggleKiosk() }
         if (!BuildConfig.AMAZON && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             options += getString(R.string.menu_autostart) to {
