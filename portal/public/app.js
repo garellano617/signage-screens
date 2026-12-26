@@ -6746,13 +6746,13 @@ async function renderPrices(main) {
         } }, "Delete")))));
     if (!rows.length) body.append(h("tr", {}, h("td", { colspan: 7, class: "muted" }, "No price matches “" + q + "”.")));
   };
-  const add = async () => { if (await priceDialog()) { toast("Price added. Put it on a design with 💲 Insert price."); route(); } };
+  const add = async () => { if (await priceDialog()) { toast("Price added. Put it on a design with 💲 Insert prices PCA."); route(); } };
   const list = priceState.list;
   main.replaceChildren(
     pageHead("Prices", clientName() + " · prices your designs show", h("button", { class: "primary", onclick: add }, "+ New price")),
     h("div", { class: "card" },
       h("p", { style: "margin-top:0" }, "Put a price on a design with its tag, like ", h("code", {}, "{price:ribeye}"),
-        ". In the designer, click the words and press ", h("strong", {}, "💲 Insert price"), "."),
+        ". In the designer, click the words and press ", h("strong", {}, "💲 Insert prices PCA"), "."),
       h("p", { class: "small muted", style: "margin-bottom:0" }, "Change a price here, or let your store's register keep it up to date (see Store connection below): every TV showing it changes within 30 seconds.")),
     list.length ? h("div", { class: "card table-wrap" },
       list.length > 8 ? h("input", { type: "search", placeholder: "Search prices…", style: "max-width:320px;margin-bottom:.75rem", oninput: e => { q = e.target.value; drawRows(); } }) : null,
@@ -6800,7 +6800,7 @@ function storeCard(keys) {
       } }, "Delete")))))))
       : h("p", { class: "muted small" }, "No store keys yet. Make one, then paste it in the inventory app on the store's PC (Tools → Signage prices)."));
 }
-/** 💲 Insert price: puts a price tag where the cursor is in a words box. */
+/** 💲 Insert prices PCA: puts a price tag where the cursor is in a words box. */
 function priceButton(input, apply, compact) {
   return h("button", { type: "button", class: "small", title: "Put a price from your price list here. It changes on the TV when the price changes.",
     onclick: () => pricePicker(tag => {
@@ -6810,7 +6810,7 @@ function priceButton(input, apply, compact) {
       input.value = nv; apply(nv);
       const at = compact ? nv.length : a + tag.length;
       input.focus(); try { input.setSelectionRange(at, at); } catch (_) {}
-    }) }, compact ? "💲" : "💲 Insert price");
+    }) }, compact ? "💲" : "💲 Insert prices PCA");
 }
 async function pricePicker(onPick) {
   await loadPriceList(true);
@@ -6827,7 +6827,7 @@ async function pricePicker(onPick) {
   };
   const search = h("input", { type: "search", placeholder: "Search prices…", oninput: e => { q = e.target.value; draw(); } });
   d = h("dialog", {}, h("form", { method: "dialog", onsubmit: e => e.preventDefault() },
-    h("h2", {}, "Insert a price"),
+    h("h2", {}, "Insert prices PCA"),
     h("p", { class: "small muted" }, "The price on the TV changes by itself when it changes on the Prices page or in the register."),
     search, listBox,
     h("div", { class: "dlg-actions" },
