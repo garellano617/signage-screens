@@ -68,6 +68,20 @@ function wallLayers(wall, screen) {
   });
 }
 
+/**
+ * A screen in an "effects only" wall: its own design stays; the wall's effects (when it has some) replace the design's
+ * own and are drawn from the portal's clock across the whole wall (view, with no wall design to stretch).
+ * Effect times are dropped: each TV's design has its own length, so the effects run all the time to stay in step.
+ */
+function ownWallEffects(layers, wall, screen) {
+  const fx = wallEffects(wall);
+  if (!fx.enabled) return layers;
+  const untimed = x => { const y = { ...x }; delete y.from; delete y.to; return y; };
+  layers.effects = { ...untimed(fx), items: (fx.items || []).map(untimed) };
+  layers.view = { cols: wall.cols, rows: wall.rows, col: screen.wall_col, row: screen.wall_row, gap: wall.bezel / 100, design: false };
+  return layers;
+}
+
 function playlistForPlayer(playlistId) {
   if (!playlistId) return null;
   const pl = get("SELECT id, name FROM playlists WHERE id = ?", playlistId);
@@ -124,7 +138,8 @@ function buildConfig(screen) {
   const schedules = [];
   // A screen in a video wall plays the wall's playlist, cropped to its tile, in step with the other screens.
   const wall = screen.wall_id ? get("SELECT * FROM walls WHERE id = ?", screen.wall_id) : null;
-  if (wall && screen.wall_col < wall.cols && screen.wall_row < wall.rows) {
+  const inWall = wall && screen.wall_col < wall.cols && screen.wall_row < wall.rows;
+  if (inWall && wall.mode !== "own") {
     const first = screen.wall_col === 0 && screen.wall_row === 0;
     const cfg = {
       paired: true,
@@ -148,6 +163,8 @@ function buildConfig(screen) {
     schedules,
     layers: withFonts(muteIfSilent(designOnly(withImages(designToday(channel ? channel.layers_json : screen.layers_json, screen), imageMedia, widgetMedia, videoMedia)), screen), fontFor(screen.customer_id))
   };
+  // A wall that only adds effects: this TV keeps its own design, and the wall's effects move across all its TVs on top.
+  if (inWall) ownWallEffects(cfg.layers, wall, screen);
   fillPrices(cfg, screen.customer_id);
   cfg.version = crypto.createHash("sha1").update(JSON.stringify(cfg)).digest("hex");
   return cfg;

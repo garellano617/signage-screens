@@ -461,11 +461,13 @@ function screenSummary(s) {
     lat: s.lat, lng: s.lng, address: s.address || "", timeZone: s.time_zone || "",
     channelId: s.channel_id || null, channelName: s.channel_name || null,
     wallId: s.wall_id || null, wallName: s.wall_name || null, wallCol: s.wall_col, wallRow: s.wall_row,
+    // In a wall that only adds effects: the screen still shows (and is designed with) its own design.
+    wallOwn: !!s.wall_id && s.wall_mode === "own",
     // Which design layers are on (for the Design page).
     layersOn: (l => ["video", "specials", "text", "effects"].filter(k => l[k].enabled))(parseLayers(s.layers_json))
   };
 }
-const screenQuery = `SELECT s.*, p.name AS playlist_name, cu.name AS customer_name, ch.name AS channel_name, wl.name AS wall_name,
+const screenQuery = `SELECT s.*, p.name AS playlist_name, cu.name AS customer_name, ch.name AS channel_name, wl.name AS wall_name, wl.mode AS wall_mode,
   (SELECT COUNT(*) FROM schedules sc WHERE sc.screen_id = s.id) AS schedule_count
   FROM screens s LEFT JOIN playlists p ON p.id = s.playlist_id LEFT JOIN customers cu ON cu.id = s.customer_id
   LEFT JOIN channels ch ON ch.id = s.channel_id LEFT JOIN walls wl ON wl.id = s.wall_id
@@ -481,7 +483,7 @@ router.get("/dashboard", (req, res) => {
     online: screens.filter(s => s.online).length,
     offline: screens.filter(s => !s.online && !s.planned),
     planned: screens.filter(s => s.planned),
-    noContent: screens.filter(s => !s.wallId && !(s.layersOn || []).some(k => k !== "video")),
+    noContent: screens.filter(s => (!s.wallId || s.wallOwn) && !(s.layersOn || []).some(k => k !== "video")),
     media: m.n, mediaBytes: m.bytes,
     playlists: get("SELECT COUNT(*) n FROM playlists WHERE 1=1" + mw, ...mp).n,
     customers: req.isStaff && !req.cid ? get("SELECT COUNT(*) n FROM customers").n : null
@@ -614,7 +616,7 @@ function loadWall(req, id) {
 function wallOut(w) {
   return {
     id: w.id, name: w.name, customerId: w.customer_id, customerName: w.customer_name,
-    cols: w.cols, rows: w.rows, bezel: w.bezel, fit: w.fit, effects: wallEffects(w),
+    cols: w.cols, rows: w.rows, bezel: w.bezel, fit: w.fit, mode: w.mode === "own" ? "own" : "wall", effects: wallEffects(w),
     playlistId: w.playlist_id, playlistName: w.playlist_name || null, updatedAt: w.updated_at,
     layersOn: (l => ["specials", "text", "effects"].filter(k => l[k].enabled))(parseLayers(w.layers_json)),
     tiles: all("SELECT id, name, wall_col, wall_row, last_seen, planned FROM screens WHERE wall_id = ? AND paired_at IS NOT NULL ORDER BY wall_row, wall_col", w.id)
@@ -629,7 +631,8 @@ function wallFields(body, cur) {
   return {
     name, cols: body.cols !== undefined ? int(body.cols, 1, 6, cur.cols) : cur.cols, rows: body.rows !== undefined ? int(body.rows, 1, 6, cur.rows) : cur.rows,
     bezel: Number.isFinite(bz) ? Math.min(10, Math.max(0, Math.round(bz * 100) / 100)) : 0,
-    fit: (body.fit !== undefined ? body.fit : cur.fit) === "fit" ? "fit" : "fill"
+    fit: (body.fit !== undefined ? body.fit : cur.fit) === "fit" ? "fit" : "fill",
+    mode: (body.mode !== undefined ? body.mode : cur.mode) === "own" ? "own" : "wall"
   };
 }
 
@@ -640,9 +643,9 @@ router.get("/walls", (req, res) => {
 
 router.post("/walls", (req, res) => {
   const cid = targetCustomer(req);
-  const f = wallFields(req.body || {}, { name: "", cols: 2, rows: 1, bezel: 0, fit: "fill" });
-  const r = run("INSERT INTO walls (customer_id, name, cols, rows, playlist_id, bezel, fit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    cid, f.name, f.cols, f.rows, checkPlaylist(req.body.playlistId, cid), f.bezel, f.fit, now(), now());
+  const f = wallFields(req.body || {}, { name: "", cols: 2, rows: 1, bezel: 0, fit: "fill", mode: "wall" });
+  const r = run("INSERT INTO walls (customer_id, name, cols, rows, playlist_id, bezel, fit, mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    cid, f.name, f.cols, f.rows, checkPlaylist(req.body.playlistId, cid), f.bezel, f.fit, f.mode, now(), now());
   res.status(201).json(wallOut(loadWall({ cid: null }, r.lastInsertRowid)));
 });
 
@@ -666,7 +669,7 @@ router.patch("/walls/:id", (req, res) => {
   const pl = req.body.playlistId !== undefined ? checkPlaylist(req.body.playlistId, w.customer_id) : w.playlist_id;
   const fx = req.body.effects !== undefined ? JSON.stringify(sanitizeLayers({ effects: req.body.effects || {} }, id => !!clientImage(w.customer_id)(id)).effects) : w.effects_json;
   tx(() => {
-    run("UPDATE walls SET name = ?, cols = ?, rows = ?, playlist_id = ?, bezel = ?, fit = ?, effects_json = ?, updated_at = ? WHERE id = ?", f.name, f.cols, f.rows, pl, f.bezel, f.fit, fx, now(), w.id);
+    run("UPDATE walls SET name = ?, cols = ?, rows = ?, playlist_id = ?, bezel = ?, fit = ?, mode = ?, effects_json = ?, updated_at = ? WHERE id = ?", f.name, f.cols, f.rows, pl, f.bezel, f.fit, f.mode, fx, now(), w.id);
     // A smaller grid lets go of the screens that no longer fit.
     run("UPDATE screens SET wall_id = NULL, wall_col = NULL, wall_row = NULL WHERE wall_id = ? AND (wall_col >= ? OR wall_row >= ?)", w.id, f.cols, f.rows);
   });

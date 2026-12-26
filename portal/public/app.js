@@ -1079,8 +1079,8 @@ async function renderScreens(main) {
       h("tbody", {}, screens.map(s => h("tr", { class: "click", onclick: e => { if (!e.target.closest("a")) go("/screens/" + s.id); } },
         h("td", {}, h("strong", {}, s.name), h("div", { class: "small muted" }, s.location)),
         h("td", {}, statusPill(s), h("div", { class: "small muted" }, s.online || s.planned ? "" : ago(s.lastSeen))),
-        h("td", { class: "small" }, s.wallId ? h("span", { class: "muted" }, "Video wall “" + s.wallName + "”") : s.channelId ? h("span", {}, "Channel “" + s.channelName + "”") : layerChips(s.layersOn || [])),
-        h("td", { style: "text-align:right" }, s.wallId ? null : h("a", { class: "btn small", href: designHref(s) }, "🎨 Design"))))))))
+        h("td", { class: "small" }, s.wallId && !s.wallOwn ? h("span", { class: "muted" }, "Video wall “" + s.wallName + "”") : s.channelId ? h("span", {}, "Channel “" + s.channelName + "”") : layerChips(s.layersOn || [])),
+        h("td", { style: "text-align:right" }, s.wallId && !s.wallOwn ? null : h("a", { class: "btn small", href: designHref(s) }, "🎨 Design"))))))))
       : h("div", { class: "card empty" }, h("p", {}, "No screens yet."), h("p", { class: "small" }, "Install the player app on a TV, open it, and pair it with the code it shows."),
         h("button", { class: "primary", onclick: () => pairDialog() }, "+ Add screen")));
   poll(async () => {
@@ -1228,7 +1228,7 @@ async function renderScreen(main, id) {
   main.replaceChildren(
     h("a", { href: base() + "/screens", class: "back" }, "← All screens"),
     pageHead(s.name, [clientName(), s.location].filter(Boolean).join(" · "),
-      s.wallId ? null : h("a", { class: "btn primary", href: base() + (s.channelId ? "/channels/" + s.channelId + "/layers" : "/screens/" + id + "/layers") }, s.channelId ? "🎨 Design (channel)" : "🎨 Design this screen"),
+      s.wallId && !s.wallOwn ? null : h("a", { class: "btn primary", href: base() + (s.channelId ? "/channels/" + s.channelId + "/layers" : "/screens/" + id + "/layers") }, s.channelId ? "🎨 Design (channel)" : "🎨 Design this screen"),
       s.planned ? h("button", { class: "primary", onclick: () => connectTvDialog(s) }, "Connect TV") : null,
       isStaff() && isAdmin() ? h("button", { onclick: () => moveScreenDialog(s) }, "↔ Move to another client") : null,
       h("button", { class: "danger", onclick: async () => {
@@ -1244,7 +1244,7 @@ async function renderScreen(main, id) {
       h("div", { class: "stack" },
         s.wallId ? h("div", { class: "card" }, h("div", { class: "layer-head" }, h("h2", { style: "margin:0" }, "Video wall"),
             h("a", { class: "btn small", href: base() + "/walls/" + s.wallId }, "Open wall")),
-          h("p", { class: "small muted", style: "margin:0" }, "This screen is part of the video wall “" + s.wallName + "” (column " + (s.wallCol + 1) + ", row " + (s.wallRow + 1) + "). It shows the wall's pictures and videos, so its own design and channel are not used while it's in the wall.")) : null,
+          h("p", { class: "small muted", style: "margin:0" }, "This screen is part of the video wall “" + s.wallName + "” (column " + (s.wallCol + 1) + ", row " + (s.wallRow + 1) + ")." + (s.wallOwn ? " It keeps showing its own design; the wall's effects move across all the wall's TVs on top." : " It shows the wall's pictures and videos, so its own design and channel are not used while it's in the wall."))) : null,
         ...deviceCards)));
 
   poll(async () => {
@@ -6291,14 +6291,14 @@ async function renderDesign(main) {
   main.replaceChildren(
     pageHead("Design", clientName() + " · what shows on top of the playlists: specials, text, pictures, effects"),
     h("div", { class: "card" }, h("h2", {}, "Screens"),
-      screens.length ? table(screens.map(s => s.wallId
+      screens.length ? table(screens.map(s => s.wallId && !s.wallOwn
         ? row(s.name, "In the video wall “" + s.wallName + "”: it shows its part of the wall's design.", h("span", { class: "muted small" }, "—"), base() + "/walls/" + s.wallId + "/layers", "Design wall")
         : s.channelId
           ? row(s.name, "Uses the channel “" + s.channelName + "” (its design is shared).", layerChips((channels.find(c => c.id === s.channelId) || {}).layersOn || []), base() + "/channels/" + s.channelId + "/layers", "Design channel")
           : row(s.name, [s.location, s.planned ? "No TV yet" : null].filter(Boolean).join(" · "), layerChips(s.layersOn || []), base() + "/screens/" + s.id + "/layers", "Design", true)))
         : h("p", { class: "muted" }, "No screens yet. ", h("a", { href: "#", onclick: e => { e.preventDefault(); pairDialog(); } }, "Add a screen"), " (it can be set up before the TV is connected).")),
-    walls.length ? h("div", { class: "card" }, h("h2", {}, "Video walls"),
-      table(walls.map(w => row(w.name, wallSize(w) + " · " + w.tiles.length + " TV(s) placed", layerChips(w.layersOn || []), base() + "/walls/" + w.id + "/layers", "Design", true)))) : null,
+    walls.some(w => w.mode !== "own") ? h("div", { class: "card" }, h("h2", {}, "Video walls"),
+      table(walls.filter(w => w.mode !== "own").map(w => row(w.name, wallSize(w) + " · " + w.tiles.length + " TV(s) placed", layerChips(w.layersOn || []), base() + "/walls/" + w.id + "/layers", "Design", true)))) : null,
     channels.length ? h("div", { class: "card" }, h("h2", {}, "Channels"),
       table(channels.map(c => row(c.name, c.screens.length + " screen(s)", layerChips(c.layersOn), base() + "/channels/" + c.id + "/layers", "Design", true)))) : null,
     // Slides made for the old playlists: only listed if there are any (screens don't play them any more).
@@ -6371,6 +6371,9 @@ async function renderWalls(main) {
     const r = await dialog("New video wall", h("div", {},
       h("p", { class: "muted small" }, "A video wall shows one big picture across several screens mounted next to each other. Each screen shows its own part, and they play in step."),
       field("Name", h("input", { name: "name", required: true, maxlength: 100, placeholder: "e.g. Front window wall" })),
+      field("What the TVs show", h("select", { name: "mode" },
+        h("option", { value: "wall" }, "One picture or design across all the TVs"),
+        h("option", { value: "own" }, "Each TV keeps its own design, with effects across all of them"))),
       h("div", { class: "row" },
         field("Screens across", h("select", { name: "cols" }, [1, 2, 3, 4, 5, 6].map(n => h("option", { value: n, selected: n === 2 }, n)))),
         field("Screens down", h("select", { name: "rows" }, [1, 2, 3, 4, 5, 6].map(n => h("option", { value: n, selected: n === 1 }, n)))))),
@@ -6384,7 +6387,7 @@ async function renderWalls(main) {
       h("tbody", {}, walls.map(w => h("tr", { class: "click", onclick: () => go("/walls/" + w.id) },
         h("td", {}, h("strong", {}, w.name)),
         h("td", { class: "small" }, wallSize(w)),
-        h("td", { class: "small" }, w.playlistId ? "Pictures & videos" : h("span", { class: "pill warn" }, "None yet")),
+        h("td", { class: "small" }, w.mode === "own" ? "Each TV's own design + effects" : w.playlistId ? "Pictures & videos" : (w.layersOn || []).length ? "Design" : h("span", { class: "pill warn" }, "None yet")),
         h("td", { class: "small" }, w.tiles.length + " of " + (w.cols * w.rows) + " placed (" + w.tiles.filter(t => t.online).length + " online)"))))))
       : h("div", { class: "card empty" }, h("p", {}, "No video walls yet. Use one when two or more TVs hang side by side and should show one big picture or video."),
         h("button", { class: "primary", onclick: create }, "+ New video wall")));
@@ -6417,6 +6420,33 @@ async function renderWall(main, id) {
   const num = (v, max) => h("select", {}, Array.from({ length: max }, (_, i) => i + 1).map(n => h("option", { value: n, selected: n === v }, n)));
   const colsSel = num(w.cols, 6), rowsSel = num(w.rows, 6);
   const bezelIn = h("input", { type: "number", min: 0, max: 10, step: 0.1, value: w.bezel });
+  // What the TVs show: one picture across them all, or each its own design with only the effects across the wall.
+  let mode = w.mode === "own" ? "own" : "wall";
+  const modeBox = h("div", { class: "ed-fx wall-mode", role: "radiogroup", "aria-label": "What the TVs show" });
+  const ownLayers = new Map(); // screenId -> its own design (or its channel's), for the preview
+  async function loadOwn() {
+    const want = [...spots.values()].filter(sid => !ownLayers.has(sid));
+    await Promise.all(want.map(async sid => {
+      const s = byId.get(sid); ownLayers.set(sid, null);
+      try { ownLayers.set(sid, (s && s.channelId ? await api("GET", "/channels/" + s.channelId) : await api("GET", "/screens/" + sid)).layers || null); } catch (_) {}
+    }));
+    if (want.length) drawPreview();
+  }
+  function drawMode() {
+    const pick = (v, label) => h("button", { type: "button", role: "radio", "aria-checked": String(mode === v), class: mode === v ? "on" : "",
+      onclick: () => { mode = v; drawMode(); drawPreview(); if (mode === "own") loadOwn(); } }, label);
+    modeBox.replaceChildren(pick("wall", "🖼 One picture across all the TVs"), pick("own", "📺 Each TV keeps its own design + effects across all"));
+    const own = mode === "own";
+    wallOnly.forEach(x => { x.style.display = own ? "none" : ""; });
+    modeNote.textContent = own
+      ? "Each TV keeps showing its own design (or its channel's). Only the wall effects below move across all the TVs, e.g. Santa flies from one TV to the next over each TV's own menu."
+      : "The wall's pictures, videos and design are shown across all the TVs as one big picture. While in the wall, a screen's own design and channel are not used.";
+    fxNote.textContent = own ? "An animation on top of each TV's own design that moves across all the wall's TVs. Preview of the whole wall:"
+      : "An animation on top of the wall's pictures and videos that moves across all its screens, like Santa's sleigh flying from one TV to the next. Preview of the whole wall:";
+  }
+  const modeNote = h("p", { class: "small muted", style: "margin:.5rem 0 0" });
+  const fxNote = h("p", { class: "small muted" });
+  const wallOnly = [];
   const fitSel = h("select", {}, h("option", { value: "fill", selected: w.fit === "fill" }, "Fill the whole wall (edges may be cut off)"),
     h("option", { value: "fit", selected: w.fit === "fit" }, "Show the whole picture (black bars if the shape differs)"));
   // Which screen is in each spot: key "col:row" -> screenId.
@@ -6436,6 +6466,7 @@ async function renderWall(main, id) {
         for (const [k, sid] of spots) if (sid === v) spots.delete(k);
         if (v) spots.set(key, v); else spots.delete(key);
         drawGrid();
+        if (mode === "own") { loadOwn(); drawPreview(); }
       } }, h("option", { value: "" }, "— empty —"),
         screens.map(s => h("option", { value: s.id, selected: s.id === cur },
           s.name + (s.wallId && s.wallId !== w.id ? " (in “" + s.wallName + "”)" : ""))));
@@ -6462,7 +6493,13 @@ async function renderWall(main, id) {
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       const ov = h("div", { class: "pv-overlay" });
       tiles.push(h("div", { class: "wall-tile" }, ov));
-      if (fx.enabled) requestAnimationFrame(() => { if (ov.isConnected) renders.push(SignageOverlay.render(ov, { video: { enabled: true, region: "full" }, specials: { enabled: false }, text: { enabled: false }, effects: fx, view: { cols, rows, col: c, row: r, gap } })); });
+      const own = mode === "own" && ownLayers.get(spots.get(c + ":" + r));
+      if (own) {
+        // This TV's own design, with the wall's effects across the wall on top.
+        const L = Object.assign({}, own, { video: { enabled: false, region: "full" }, effects: fx.enabled ? fx : { enabled: false } },
+          fx.enabled ? { view: { cols, rows, col: c, row: r, gap, design: false } } : {});
+        requestAnimationFrame(() => { if (ov.isConnected) renders.push(SignageOverlay.render(ov, L)); });
+      } else if (fx.enabled) requestAnimationFrame(() => { if (ov.isConnected) renders.push(SignageOverlay.render(ov, { video: { enabled: true, region: "full" }, specials: { enabled: false }, text: { enabled: false }, effects: fx, view: { cols, rows, col: c, row: r, gap } })); });
     }
     preview.replaceChildren(...tiles);
   }
@@ -6497,7 +6534,7 @@ async function renderWall(main, id) {
       if (!plId && wallItems.length) plId = (await api("POST", "/playlists", { name: "Video wall: " + nameIn.value })).id;
       if (plId) await api("PUT", "/playlists/" + plId, { name: "Video wall: " + nameIn.value, items: wallItems.map(i => ({ mediaId: i.mediaId, duration: i.duration })) });
       w.playlistId = plId;
-      await api("PATCH", "/walls/" + id, { name: nameIn.value, playlistId: plId || null, cols: colsSel.value, rows: rowsSel.value, bezel: bezelIn.value || 0, fit: fitSel.value, effects: fx });
+      await api("PATCH", "/walls/" + id, { name: nameIn.value, playlistId: plId || null, cols: colsSel.value, rows: rowsSel.value, bezel: bezelIn.value || 0, fit: fitSel.value, mode, effects: fx });
       await api("PUT", "/walls/" + id + "/screens", { tiles: [...spots].map(([k, screenId]) => { const [col, row] = k.split(":").map(Number); return { screenId, col, row }; }) });
       toast("Video wall saved. Its screens update within 30 seconds."); route();
     } catch (e) { fail(e); } finally { saveBtn.disabled = false; }
@@ -6508,26 +6545,26 @@ async function renderWall(main, id) {
       if (!await confirmDlg("Delete video wall “" + w.name + "”?", "Its screens go back to their own design. Media is kept.")) return;
       try { await api("DELETE", "/walls/" + id); toast("Video wall deleted."); go("/walls"); } catch (e) { fail(e); }
     } }, "Delete"), saveBtn),
+    h("div", { class: "card" }, h("h2", {}, "What the TVs show"), modeBox, modeNote),
     h("div", { class: "grid two" },
-      h("div", { class: "card" }, h("div", { class: "layer-head" }, h("h2", { style: "margin:0" }, "Design across the wall"),
+      wallOnly[wallOnly.push(h("div", { class: "card" }, h("div", { class: "layer-head" }, h("h2", { style: "margin:0" }, "Design across the wall"),
           h("a", { class: "btn primary", href: base() + "/walls/" + id + "/layers" }, "🎨 Design the wall")),
         h("p", { class: "small muted" }, "One design (text, pictures, shapes, widgets, specials) stretched across all the wall's TVs: each TV shows its part, lined up across the frames."),
-        layerChips(w.layersOn || [])),
+        layerChips(w.layersOn || []))) - 1],
       h("div", { class: "card" }, h("h2", {}, "Content"), field("Name", nameIn),
-        h("div", { class: "field" }, h("label", {}, "Pictures and videos under the design (optional; in order, then it repeats)"), wallList, addSel),
+        wallOnly[wallOnly.push(h("div", { class: "field" }, h("label", {}, "Pictures and videos under the design (optional; in order, then it repeats)"), wallList, addSel)) - 1],
         h("div", { class: "row" }, field("Screens across", colsSel), field("Screens down", rowsSel)),
-        field("Picture", fitSel),
+        wallOnly[wallOnly.push(field("Picture", fitSel)) - 1],
         field("Gap between screens (% of a screen's width)", bezelIn),
-        h("p", { class: "small muted", style: "margin-bottom:0" }, "Pictures and videos are shown across the wall. Only the top-left screen plays sound. Make videos and pictures in the wall's shape for the best result, e.g. 3840 × 1080 for two screens side by side. Gap: measure the frame between two screens' pictures and divide by one screen's picture width (e.g. 1 cm ÷ 120 cm ≈ 0.8). 0 if the frames don't matter.")),
+        wallOnly[wallOnly.push(h("p", { class: "small muted", style: "margin-bottom:0" }, "Pictures and videos are shown across the wall. Only the top-left screen plays sound. Make videos and pictures in the wall's shape for the best result, e.g. 3840 × 1080 for two screens side by side. Gap: measure the frame between two screens' pictures and divide by one screen's picture width (e.g. 1 cm ÷ 120 cm ≈ 0.8). 0 if the frames don't matter.")) - 1]),
       h("div", { class: "card" }, h("h2", {}, "Where each screen hangs"),
         h("p", { class: "small muted" }, "As seen from the front. Pick the screen in each spot."),
         screens.length ? gridBox : h("p", { class: "muted" }, "No screens yet."),
-        h("p", { class: "small muted", style: "margin-bottom:0" }, "Screens play in step using the portal's clock. While in a wall, a screen's own design and channel are not used. Click Save to apply."))),
-    h("div", { class: "card" }, h("h2", {}, "Wall effects"),
-      h("p", { class: "small muted" }, "An animation on top of the wall's pictures and videos that moves across all its screens, like Santa's sleigh flying from one TV to the next. Preview of the whole wall:"),
+        h("p", { class: "small muted", style: "margin-bottom:0" }, "Screens play in step using the portal's clock. Click Save to apply."))),
+    h("div", { class: "card" }, h("h2", {}, "Wall effects"), fxNote,
       preview, fxBox,
       h("p", { class: "small muted", style: "margin-bottom:0" }, "Click Save to send it to the screens.")));
-  drawFx(); drawPreview();
+  drawMode(); drawFx(); drawPreview(); if (mode === "own") loadOwn();
 }
 const WALL_FX_TEMPLATES = [
   { name: "🎅 Santa & reindeer", desc: "Santa's sleigh and reindeer fly across every screen, with falling snow.", fx: { type: "santa", intensity: "medium", every: 20, snow: true, color: "#ffffff" } },

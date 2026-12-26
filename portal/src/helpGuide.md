@@ -70,7 +70,7 @@ One big picture or video across several TVs hung next to each other (up to 6 × 
 - **Fill** crops the picture to fill the wall; **Fit** shows the whole picture. **Gap between screens** makes the picture line up across the TV frames.
 - Pictures and videos only (web pages and widgets are skipped), no layers; sound only from the top-left screen. All TVs play in step.
 - **Wall effects:** an animation that moves across all the wall's screens: Santa & reindeer, plane with banner (your text or logo), fireworks, shooting stars, balloons, Christmas lights around the edge, rain on the window, rain with a car wiper, snow, confetti, hearts, leaves.
-- While in a wall, a screen's own design and channel are not used.
+- **What the TVs show** (top of the wall's page, also when making a new wall): **One picture across all the TVs** (the wall's pictures, videos and design; while in the wall, a screen's own design and channel are not used) or **Each TV keeps its own design + effects across all**: every TV keeps showing its own design (or its channel's) and only the wall effects move across all the TVs on top, e.g. Santa flies from one TV to the next over each TV's own menu. The preview shows each placed TV's own design with the effect. In that mode the wall's pictures and wall design aren't used, the TVs are still designed one by one (🎨 Design on each screen), and timed effects run all the time so the TVs stay in step.
 
 ## Simple mode and Expert mode
 
