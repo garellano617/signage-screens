@@ -178,16 +178,18 @@ test("import prices from a file (Shift4 Dine): preview, match by item number / n
     { name: "Shake", price: "5", code: "S300" },
     { name: "Soda", price: "", code: "S400" },
     { name: "", price: "2", code: "" },
-    { name: "Shake", price: "5", code: "S300" }
+    { name: "Shake", price: "5", code: "S300" },
+    { name: "", price: "", code: "" },
+    { name: "Open  Food", price: "0", code: "" }
   ];
   let r = await call("POST", "/api/prices/import", { source: "Shift4 Dine", rows, preview: true });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual(r.body.counts, { changed: 1, added: 2, same: 0, skipped: 3, full: 0 });
+  assert.deepEqual(r.body.counts, { changed: 1, added: 2, same: 0, skipped: 4, full: 0, headings: 1 });
   assert.equal(r.body.changed[0].to, "$9.50");
   let list = (await call("GET", "/api/prices")).body.prices;
   assert.equal(list.find(p => p.id === typed.id).price, 9, "preview saves nothing");
   r = await call("POST", "/api/prices/import", { source: "Shift4 Dine", rows, preview: false });
-  assert.deepEqual(r.body.counts, { changed: 1, added: 2, same: 0, skipped: 3, full: 0 });
+  assert.deepEqual(r.body.counts, { changed: 1, added: 2, same: 0, skipped: 4, full: 0, headings: 1 });
   list = (await call("GET", "/api/prices")).body.prices;
   const burger = list.find(p => p.id === typed.id);
   assert.equal(burger.price, 9.5); assert.equal(burger.source, "Shift4 Dine"); assert.equal(burger.linked.code, "S100");
@@ -196,7 +198,7 @@ test("import prices from a file (Shift4 Dine): preview, match by item number / n
   assert.ok(fries2 && fries2.price === 4 && fries2.key !== pca.key, "the file's Fries is its own price");
   // Again with a renamed item: found by item number; the same file twice changes nothing.
   r = await call("POST", "/api/prices/import", { source: "Shift4 Dine", rows: [{ name: "Big Shake", price: "5.25", code: "S300" }], preview: false });
-  assert.deepEqual(r.body.counts, { changed: 1, added: 0, same: 0, skipped: 0, full: 0 });
+  assert.deepEqual(r.body.counts, { changed: 1, added: 0, same: 0, skipped: 0, full: 0, headings: 0 });
   r = await call("POST", "/api/prices/import", { source: "Shift4 Dine", rows, preview: true, addNew: false });
   assert.equal(r.body.counts.added, 0);
   assert.equal(r.body.counts.same, 2);

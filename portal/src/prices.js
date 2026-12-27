@@ -179,7 +179,7 @@ function importPrices(cid, b, by) {
   if (!rows || !rows.length) throw bad("The file has no rows to import.");
   if (rows.length > MAX_ROWS) throw bad("The file has too many rows (" + MAX_ROWS + " at most).");
   const preview = b.preview !== false, addNew = b.addNew !== false;
-  const result = { preview, source, changed: [], added: [], same: 0, skipped: [], full: 0 };
+  const result = { preview, source, changed: [], added: [], same: 0, skipped: [], full: 0, headings: 0 };
   const run1 = () => {
     const mine = all("SELECT * FROM price_items WHERE customer_id = ?", cid);
     const byCode = new Map(), byName = new Map(), typedByName = new Map();
@@ -191,10 +191,15 @@ function importPrices(cid, b, by) {
     let count = mine.length;
     const seen = new Set();
     rows.forEach((r, i) => {
-      const name = clip(r && r.name, 80), code = clip(r && r.code, 40) || null, line = i + 1;
+      const name = clip(String((r && r.name) || "").replace(/\s+/g, " "), 80), code = clip(r && r.code, 40) || null, line = i + 1;
+      const noPrice = r == null || r.price == null || String(r.price).trim() === "";
+      // A row with neither a name nor a price is a heading (like a department name in Shift4 Dine's export) or blank.
+      if (!name && noPrice) { result.headings++; return; }
       if (!name) { result.skipped.push({ line, name: code || "", why: "no name" }); return; }
       const cents = looseCents(r.price);
       if (cents === null) { result.skipped.push({ line, name, why: "no price" }); return; }
+      // $0 items are the register's open / placeholder buttons (Open Food, Open Beer…), not prices to show.
+      if (cents === 0) { result.skipped.push({ line, name, why: "price is 0" }); return; }
       const id = code ? "c:" + code : "n:" + norm(name);
       if (seen.has(id)) { result.skipped.push({ line, name, why: "listed twice" }); return; }
       seen.add(id);
@@ -223,7 +228,7 @@ function importPrices(cid, b, by) {
   };
   if (preview) run1(); else tx(run1);
   // Long lists: the counts are exact, the lists show the first ones.
-  result.counts = { changed: result.changed.length, added: result.added.length, same: result.same, skipped: result.skipped.length, full: result.full };
+  result.counts = { changed: result.changed.length, added: result.added.length, same: result.same, skipped: result.skipped.length, full: result.full, headings: result.headings };
   for (const k of ["changed", "added", "skipped"]) result[k] = result[k].slice(0, 300);
   return result;
 }

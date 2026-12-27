@@ -6905,7 +6905,7 @@ async function importPricesDialog() {
         h("div", {}, h("strong", {}, c.skipped + c.full), h("span", { class: "small" }, "skipped"))),
       list("Price changes", result.changed, x => [x.name + ": ", h("s", {}, x.from || "no price"), " → ", h("strong", {}, x.to)]),
       list("New prices", result.added, x => x.name + ": " + x.shows),
-      list("Skipped", result.skipped, x => "Line " + (x.line + 1) + (x.name ? " (" + x.name + ")" : "") + ": " + x.why),
+      list("Skipped", result.skipped, x => (x.name || "Row " + x.line) + ": " + x.why),
       c.full ? h("p", { class: "small", style: "color:var(--danger,#b91c1c)" }, c.full + " new prices didn't fit: the price list holds 500. Untick “Add items” to update only the prices you already have.") : null);
     goBtn.disabled = !todo;
     goBtn.textContent = todo ? "Import " + todo + (todo === 1 ? " price" : " prices") : "Nothing to change";
@@ -6915,7 +6915,8 @@ async function importPricesDialog() {
     const header = rows[0];
     const colSel = (label, k, optional) => field(label, h("select", { onchange: e => { cols[k] = Number(e.target.value); drawMap(); check(); } },
       optional ? h("option", { value: -1, selected: cols[k] < 0 }, "— none —") : h("option", { value: -1, selected: cols[k] < 0 }, "— pick a column —"),
-      header.map((x, i) => h("option", { value: i, selected: cols[k] === i }, (x || "Column " + (i + 1)) + (rows[1] && rows[1][i] ? "  (e.g. " + String(rows[1][i]).slice(0, 24) + ")" : "")))));
+      header.map((x, i) => { const eg = (rows.slice(1).find(r => r[i]) || [])[i];
+        return h("option", { value: i, selected: cols[k] === i }, (x || "Column " + (i + 1)) + (eg ? "  (e.g. " + String(eg).replace(/\s+/g, " ").slice(0, 24) + ")" : "")); })));
     const show = [cols.name, cols.price, cols.code].filter(i => i >= 0);
     mapBox.replaceChildren(
       h("p", { class: "small muted", style: "margin:.25rem 0 .5rem" }, (rows.length - 1) + " rows found. Check the columns:"),
@@ -6923,7 +6924,7 @@ async function importPricesDialog() {
       colSel("Item number (optional, keeps the link if a name changes)", "code", true),
       show.length ? h("div", { class: "table-wrap imp-sample" }, h("table", { class: "small" },
         h("thead", {}, h("tr", {}, show.map(i => h("th", {}, header[i] || "Column " + (i + 1))))),
-        h("tbody", {}, rows.slice(1, 6).map(r => h("tr", {}, show.map(i => h("td", {}, r[i] || ""))))))) : null,
+        h("tbody", {}, rows.slice(1).filter(r => cols.name < 0 || r[cols.name]).slice(0, 5).map(r => h("tr", {}, show.map(i => h("td", {}, r[i] || ""))))))) : null,
       h("label", { class: "check-row" }, h("input", { type: "checkbox", checked: addNew, onchange: e => { addNew = e.target.checked; check(); } }),
         "Add items that aren't on my price list yet"));
   }
