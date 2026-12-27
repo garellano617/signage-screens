@@ -605,6 +605,14 @@ router.delete("/prices/:id", (req, res) => { prices.deletePrice(req.cid || null,
 // Store keys let a store program (the inventory app on the store's PC) read and change this client's prices only.
 router.post("/price-keys", auth.requireAdmin, (req, res) => res.status(201).json(prices.createKey(targetCustomer(req), req.body.name)));
 router.delete("/price-keys/:id", auth.requireAdmin, (req, res) => { prices.deleteKey(targetCustomer(req), intId(req.params.id)); res.json({ ok: true }); });
+// Register connections (Acadia POS): the portal reads the prices from the register's API every few minutes.
+const posSync = require("./posSync");
+router.get("/pos-links", auth.requireAdmin, (req, res) => res.json(posSync.listLinks(targetCustomer(req))));
+router.post("/pos-links/acadia/preview", auth.requireAdmin, async (req, res) => res.json(await posSync.previewLink(targetCustomer(req), req.body)));
+router.put("/pos-links/acadia", auth.requireAdmin, async (req, res) => res.json(await posSync.saveLink(targetCustomer(req), req.body, byWho(req))));
+router.post("/pos-links/acadia/sync", auth.requireAdmin, async (req, res) => res.json(await posSync.syncNow(targetCustomer(req))));
+router.patch("/pos-links/acadia", auth.requireAdmin, (req, res) => res.json(posSync.setEnabled(targetCustomer(req), req.body.enabled !== false)));
+router.delete("/pos-links/acadia", auth.requireAdmin, (req, res) => { posSync.deleteLink(targetCustomer(req)); res.json({ ok: true }); });
 
 // ---------- video walls: one big picture across several screens ----------
 const wallQuery = `SELECT w.*, p.name AS playlist_name, cu.name AS customer_name FROM walls w

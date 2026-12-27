@@ -6726,6 +6726,7 @@ function copyTag(tag) {
 }
 async function renderPrices(main) {
   await loadPriceList(true);
+  const posInfo = priceState.keys ? await api("GET", "/pos-links").catch(() => null) : null;
   let q = "";
   const body = h("tbody", {});
   const drawRows = () => {
@@ -6761,6 +6762,7 @@ async function renderPrices(main) {
       h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Tag"), h("th", {}, "Shows"), h("th", {}, "Comes from"), h("th", {}, "Used on"), h("th", {}, "Changed"), h("th", {}))), body))
       : h("div", { class: "card empty" }, h("p", {}, "No prices yet. Add one for each item your screens show, like Ribeye or Chicken thighs, or import your menu from a file (for example from Shift4 Dine)."),
         h("div", { class: "row-inline", style: "justify-content:center" }, h("button", { class: "primary", onclick: add }, "+ New price"), h("button", { onclick: imp }, "📄 Import prices from a file"))),
+    posInfo ? posLinkCard(posInfo) : null,
     priceState.keys ? storeCard(priceState.keys) : null);
   drawRows();
   // Prices sent by the register show up here without reloading.
@@ -6893,20 +6895,10 @@ async function importPricesDialog() {
     try { result = await send(true); } catch (e) { result = null; resBox.replaceChildren(h("p", { class: "small", style: "color:var(--danger,#b91c1c)" }, e.message)); goBtn.disabled = true; return; }
     drawRes();
   }
-  const list = (title, items, fmt) => items.length ? h("details", { class: "imp-list" }, h("summary", {}, title), h("ul", { class: "small" }, items.slice(0, 100).map(x => h("li", {}, fmt(x))))) : null;
   function drawRes() {
     if (!result) { resBox.replaceChildren(); goBtn.disabled = true; return; }
     const c = result.counts, todo = c.changed + c.added;
-    resBox.replaceChildren(
-      h("div", { class: "imp-counts" },
-        h("div", {}, h("strong", {}, c.changed), h("span", { class: "small" }, "price changes")),
-        h("div", {}, h("strong", {}, c.added), h("span", { class: "small" }, "new prices")),
-        h("div", {}, h("strong", {}, c.same), h("span", { class: "small" }, "already right")),
-        h("div", {}, h("strong", {}, c.skipped + c.full), h("span", { class: "small" }, "skipped"))),
-      list("Price changes", result.changed, x => [x.name + ": ", h("s", {}, x.from || "no price"), " → ", h("strong", {}, x.to)]),
-      list("New prices", result.added, x => x.name + ": " + x.shows),
-      list("Skipped", result.skipped, x => (x.name || "Row " + x.line) + ": " + x.why),
-      c.full ? h("p", { class: "small", style: "color:var(--danger,#b91c1c)" }, c.full + " new prices didn't fit: the price list holds 500. Untick “Add items” to update only the prices you already have.") : null);
+    resBox.replaceChildren(...importResultNodes(result));
     goBtn.disabled = !todo;
     goBtn.textContent = todo ? "Import " + todo + (todo === 1 ? " price" : " prices") : "Nothing to change";
   }
@@ -6958,6 +6950,117 @@ async function importPricesDialog() {
   d.addEventListener("close", () => { clearTimeout(timer); d.remove(); });
   document.body.append(d);
   d.showModal();
+}
+
+/** What an import / connection would do (or did): the counts, then the lists. */
+function importResultNodes(result) {
+  const c = result.counts;
+  const list = (title, items, fmt) => items.length ? h("details", { class: "imp-list" }, h("summary", {}, title), h("ul", { class: "small" }, items.slice(0, 100).map(x => h("li", {}, fmt(x))))) : null;
+  return [
+    h("div", { class: "imp-counts" },
+      h("div", {}, h("strong", {}, c.changed), h("span", { class: "small" }, "price changes")),
+      h("div", {}, h("strong", {}, c.added), h("span", { class: "small" }, "new prices")),
+      h("div", {}, h("strong", {}, c.same), h("span", { class: "small" }, "already right")),
+      h("div", {}, h("strong", {}, c.skipped + c.full), h("span", { class: "small" }, "skipped"))),
+    list("Price changes", result.changed, x => [x.name + ": ", h("s", {}, x.from || "no price"), " → ", h("strong", {}, x.to)]),
+    list("New prices", result.added, x => x.name + ": " + x.shows),
+    list("Skipped", result.skipped, x => (x.name || "Row " + x.line) + ": " + x.why),
+    c.full ? h("p", { class: "small", style: "color:var(--danger,#b91c1c)" }, c.full + " new prices didn't fit: the price list holds 500. Untick “Add items” to update only the prices you already have.") : null
+  ].filter(Boolean);
+}
+
+// ---------- register connections: Acadia POS prices update by themselves ----------
+/** The "Register connections" card on the Prices page (admins). */
+function posLinkCard(info) {
+  const box = h("div", { class: "card pos-card" });
+  const red = t => h("p", { class: "small", style: "color:var(--danger,#b91c1c);margin:.25rem 0" }, t);
+  const link = info.links.find(l => l.source === "Acadia POS");
+  const head = h("div", { class: "page-head", style: "margin-bottom:.5rem" },
+    h("div", {}, h("h2", { style: "margin:0" }, "Register connections"),
+      h("div", { class: "small muted" }, "Prices come straight from the register and update by themselves")),
+    link ? null : h("button", { class: "small primary", disabled: !info.ready, onclick: () => acadiaDialog(null) }, "🔌 Connect Acadia POS"));
+  if (!link) {
+    box.append(head, info.ready
+      ? h("p", { class: "small muted", style: "margin:0" }, "Acadia POS: paste a “Products only” API key from Acadia and the prices update here every 5 minutes. Shift4 Dine and others: use 📄 Import prices from a file.")
+      : h("p", { class: "small muted", style: "margin:0" }, "Not switched on for this portal yet. The portal owner needs to add the POS_LINK_SECRET setting on the server."));
+    return box;
+  }
+  const c = link.lastCounts;
+  const act = (label, fn, cls) => h("button", { class: "small" + (cls ? " " + cls : ""), onclick: async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { await fn(); } catch (ex) { fail(ex); } finally { b.disabled = false; }
+  } }, label);
+  box.append(head, h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {}, h("tr", {},
+    h("td", {}, h("strong", {}, "Acadia POS"), " ", link.enabled ? (link.lastError ? h("span", { class: "pill danger" }, h("span", { class: "dot" }), "Needs attention") : h("span", { class: "pill ok" }, h("span", { class: "dot" }), "Connected")) : h("span", { class: "pill warn" }, "Paused"),
+      h("div", { class: "small muted" }, "Key ending …" + link.hint + (link.host !== "manage.acadiapos.com" ? " · " + link.host : "")),
+      link.lastError ? red(link.lastError) : null),
+    h("td", { class: "small" },
+      link.lastSyncAt ? "Checked " + ago(link.lastSyncAt) : h("span", { class: "muted" }, "Not checked yet"),
+      c && !link.lastError ? h("div", { class: "muted" }, c.changed + " changed, " + c.added + " added last time") : null,
+      link.enabled ? h("div", { class: "muted" }, "Every 5 minutes") : null),
+    h("td", { style: "text-align:right" }, h("div", { class: "row-inline pos-actions" },
+      act("↻ Update now", async () => {
+        const r = await api("POST", "/pos-links/acadia/sync", {});
+        if (r.result) toast("Updated from Acadia: " + r.result.counts.changed + " price changes, " + r.result.counts.added + " new prices.");
+        else toast("Couldn't update: " + r.link.lastError);
+        route();
+      }),
+      act(link.enabled ? "Pause" : "Resume", async () => { await api("PATCH", "/pos-links/acadia", { enabled: !link.enabled }); route(); }),
+      act("Change key", () => acadiaDialog(link)),
+      act("Disconnect", async () => {
+        if (!await confirmDlg("Disconnect Acadia POS?", "The saved key is deleted from this portal and prices stop updating from Acadia. The prices stay on your list and on the TVs.", "Disconnect")) return;
+        await api("DELETE", "/pos-links/acadia"); toast("Disconnected."); route();
+      }, "danger"))))))));
+  return box;
+}
+/** Connect Acadia POS (or change its key): steps, the key, a preview, then Connect. */
+async function acadiaDialog(link) {
+  let result = null, busy = false, timer = 0;
+  const keyIn = h("input", { type: "password", autocomplete: "off", spellcheck: "false", maxlength: 200, placeholder: link ? "Leave empty to keep the key ending …" + link.hint : "Paste the API key", style: "width:100%;font-family:monospace" });
+  const hostIn = h("input", { value: link ? link.host : "manage.acadiapos.com", maxlength: 100, style: "width:100%" });
+  const addIn = h("input", { type: "checkbox", checked: link ? link.addNew : true });
+  const resBox = h("div", { class: "imp-result" }), status = h("div", { class: "small", style: "margin:.25rem 0" });
+  const goBtn = h("button", { type: "button", class: "primary", disabled: true }, link ? "Save" : "Connect");
+  const body = () => ({ token: keyIn.value.trim() || undefined, host: hostIn.value.trim(), addNew: addIn.checked });
+  const check = () => {
+    clearTimeout(timer); result = null; resBox.replaceChildren(); goBtn.disabled = true;
+    if (!keyIn.value.trim() && !link) { status.replaceChildren(); return; }
+    status.replaceChildren(h("span", { class: "muted" }, "Checking with Acadia…"));
+    timer = setTimeout(async () => {
+      try {
+        result = await api("POST", "/pos-links/acadia/preview", body());
+        status.replaceChildren(h("span", {}, "✅ The key works: " + result.items + " items in Acadia. If you connect now:"));
+        resBox.replaceChildren(...importResultNodes(result));
+        goBtn.disabled = false;
+      } catch (e) { status.replaceChildren(h("span", { style: "color:var(--danger,#b91c1c)" }, e.message)); }
+    }, 400);
+  };
+  keyIn.addEventListener("input", check); hostIn.addEventListener("change", check); addIn.addEventListener("change", check);
+  const d = h("dialog", { class: "imp-dlg" }, h("form", { method: "dialog", onsubmit: e => e.preventDefault() },
+    h("h2", {}, link ? "Acadia POS connection" : "Connect Acadia POS"),
+    h("ol", { class: "small pos-steps" },
+      h("li", {}, "In the Acadia back office, open ", h("strong", {}, "Settings → API Keys & Integrations"), " and press ", h("strong", {}, "+ New API Key"), "."),
+      h("li", {}, "Set ", h("strong", {}, "Permission"), " to ", h("strong", {}, "Products only"), " and save."),
+      h("li", {}, "Copy the new key and paste it here.")),
+    field("Acadia API key", keyIn),
+    h("p", { class: "small muted", style: "margin-top:-.25rem" }, "🔒 Kept encrypted and never shown again. The portal only reads your products and prices; it never changes anything in Acadia."),
+    h("label", { class: "check-row" }, addIn, "Add Acadia items that aren't on my price list yet"),
+    h("details", { class: "small" }, h("summary", {}, "Acadia address"), field("Only change this if Acadia gave you a different address", hostIn)),
+    status, resBox,
+    h("div", { class: "dlg-actions" }, h("button", { type: "button", onclick: () => d.close() }, "Cancel"), goBtn)));
+  goBtn.addEventListener("click", async () => {
+    if (busy) return; busy = true; goBtn.disabled = true;
+    try {
+      const r = await api("PUT", "/pos-links/acadia", body()), c = r.result.counts;
+      d.close();
+      toast("Acadia POS connected: " + c.changed + " price changes, " + c.added + " new prices. It checks again every 5 minutes.");
+      route();
+    } catch (e) { fail(e); goBtn.disabled = false; } finally { busy = false; }
+  });
+  d.addEventListener("close", () => { clearTimeout(timer); d.remove(); });
+  document.body.append(d);
+  d.showModal();
+  if (link) check(); else keyIn.focus();
 }
 
 /** Short names for the price buttons: "" = typed here or from the register (pcAmerica). */

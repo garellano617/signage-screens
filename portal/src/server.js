@@ -133,6 +133,8 @@ if (require.main === module) {
   const billingLink = require("./billingLink");
   // …and link / add clients between the two apps.
   if (billingLink.configured()) setInterval(() => billingLink.billingStatus().then(st => { billingLink.syncClients(st); billingLink.syncScreenLimits(st); }).catch(() => {}), 5 * 60e3).unref();
+  // Register connections (Acadia POS): read each connected client's prices every 5 minutes.
+  require("./posSync").start();
   // 3100 by default so it doesn't collide with other local apps on 3000. Hosts like Render set PORT themselves.
   const port = Number(process.env.PORT) || 3100;
   // No host = listen on IPv4 and IPv6 together, so a port clash is an error instead of two apps silently sharing it.

@@ -362,6 +362,27 @@ CREATE INDEX IF NOT EXISTS price_keys_customer ON price_keys(customer_id);
 `);
 // Where a price comes from when it was imported from a file (e.g. "Shift4 Dine"); empty = typed here or the register (PCA).
 if (!hasColumn("price_items", "source")) db.exec("ALTER TABLE price_items ADD COLUMN source TEXT NOT NULL DEFAULT ''");
+// Register connections: the portal reads a client's prices from their register program's API (Acadia POS).
+// token_enc is the client's API key, encrypted with POS_LINK_SECRET; token_hint is its last 4 characters.
+db.exec(`
+CREATE TABLE IF NOT EXISTS pos_links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  host TEXT NOT NULL,
+  token_enc TEXT NOT NULL,
+  token_hint TEXT NOT NULL DEFAULT '',
+  add_new INTEGER NOT NULL DEFAULT 1,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_sync_at INTEGER,
+  last_ok_at INTEGER,
+  last_error TEXT NOT NULL DEFAULT '',
+  last_counts TEXT,
+  created_at INTEGER NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
+  UNIQUE (customer_id, source)
+);
+`);
 
 /** Runs fn inside a transaction (rolls back if it throws). */
 function tx(fn) {
