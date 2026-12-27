@@ -1133,3 +1133,16 @@ html.ed-full .ed.v2 .ed-fit { flex: 1 1 auto; display: flex; align-items: center
 /* Video wall: what the TVs show (long labels wrap; one under the other on phones) */
 .wall-mode button { white-space: normal; text-align: left; min-width: 0; }
 @media (max-width: 640px) { .ed-fx.wall-mode { grid-template-columns: 1fr; } }
+
+/* Prices: import from a file */
+.imp-dlg { width: min(640px, 96vw); }
+.imp-dlg input[type=file] { width: 100%; }
+.imp-sample { max-height: 180px; overflow: auto; margin: .4rem 0 .6rem; }
+.imp-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; margin: .6rem 0; }
+.imp-counts > div { display: flex; flex-direction: column; align-items: center; padding: .5rem .3rem; border: 1px solid var(--border, #e5e7eb); border-radius: 8px; text-align: center; }
+.imp-counts strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.imp-list { margin: .3rem 0; }
+.imp-list summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
+.imp-list ul { max-height: 160px; overflow: auto; margin: .3rem 0; padding-left: 1.2rem; }
+.price-btns { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
+@media (max-width: 640px) { .imp-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

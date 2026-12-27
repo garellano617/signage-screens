@@ -6735,7 +6735,8 @@ async function renderPrices(main) {
       h("td", {}, h("strong", {}, p.name)),
       h("td", {}, h("button", { type: "button", class: "small tag-chip", title: "Copy the tag", onclick: () => copyTag(p.tag) }, p.tag)),
       h("td", { class: "price-shows" }, p.shows || h("span", { class: "muted" }, "no price")),
-      h("td", { class: "small" }, p.linked ? h("span", { title: "Updated by the register" }, "🔗 " + (p.linked.name || p.linked.code), h("div", { class: "muted" }, "Item " + p.linked.code)) : h("span", { class: "muted" }, "Typed here")),
+      h("td", { class: "small" }, p.source ? h("span", { title: "Imported from a file" }, "📄 " + p.source, p.linked ? h("div", { class: "muted" }, "Item " + p.linked.code) : null)
+        : p.linked ? h("span", { title: "Updated by the register" }, "🔗 " + (p.linked.name || p.linked.code), h("div", { class: "muted" }, "Item " + p.linked.code)) : h("span", { class: "muted" }, "Typed here")),
       h("td", { class: "small" }, p.usedIn ? p.usedIn + (p.usedIn === 1 ? " design" : " designs") : h("span", { class: "muted" }, "Not used")),
       h("td", { class: "small muted", title: p.changedBy ? "By " + p.changedBy : "" }, ago(p.updatedAt), p.changedBy ? h("div", {}, p.changedBy) : null),
       h("td", { style: "text-align:right;white-space:nowrap" },
@@ -6748,8 +6749,9 @@ async function renderPrices(main) {
   };
   const add = async () => { if (await priceDialog()) { toast("Price added. Put it on a design with 💲 Insert prices PCA."); route(); } };
   const list = priceState.list;
+  const imp = () => importPricesDialog();
   main.replaceChildren(
-    pageHead("Prices", clientName() + " · prices your designs show", h("button", { class: "primary", onclick: add }, "+ New price")),
+    pageHead("Prices", clientName() + " · prices your designs show", h("button", { onclick: imp }, "📄 Import prices from a file"), h("button", { class: "primary", onclick: add }, "+ New price")),
     h("div", { class: "card" },
       h("p", { style: "margin-top:0" }, "Put a price on a design with its tag, like ", h("code", {}, "{price:ribeye}"),
         ". In the designer, click the words and press ", h("strong", {}, "💲 Insert prices PCA"), "."),
@@ -6757,7 +6759,8 @@ async function renderPrices(main) {
     list.length ? h("div", { class: "card table-wrap" },
       list.length > 8 ? h("input", { type: "search", placeholder: "Search prices…", style: "max-width:320px;margin-bottom:.75rem", oninput: e => { q = e.target.value; drawRows(); } }) : null,
       h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Tag"), h("th", {}, "Shows"), h("th", {}, "Comes from"), h("th", {}, "Used on"), h("th", {}, "Changed"), h("th", {}))), body))
-      : h("div", { class: "card empty" }, h("p", {}, "No prices yet. Add one for each item your screens show, like Ribeye or Chicken thighs."), h("button", { class: "primary", onclick: add }, "+ New price")),
+      : h("div", { class: "card empty" }, h("p", {}, "No prices yet. Add one for each item your screens show, like Ribeye or Chicken thighs, or import your menu from a file (for example from Shift4 Dine)."),
+        h("div", { class: "row-inline", style: "justify-content:center" }, h("button", { class: "primary", onclick: add }, "+ New price"), h("button", { onclick: imp }, "📄 Import prices from a file"))),
     priceState.keys ? storeCard(priceState.keys) : null);
   drawRows();
   // Prices sent by the register show up here without reloading.
@@ -6800,9 +6803,174 @@ function storeCard(keys) {
       } }, "Delete")))))))
       : h("p", { class: "muted small" }, "No store keys yet. Make one, then paste it in the inventory app on the store's PC (Tools → Signage prices)."));
 }
-/** 💲 Insert prices PCA: puts a price tag where the cursor is in a words box. */
+// ---------- import prices from a file (a menu exported from Shift4 Dine or another program) ----------
+/** Rows of a spreadsheet file: CSV / TSV / TXT, or Excel .xlsx (its first sheet). Every cell as text. */
+async function readSheetFile(file) {
+  const name = file.name.toLowerCase();
+  if (/\.xls$/.test(name)) throw new Error("That's an old Excel file (.xls). Open it in Excel and save it as .xlsx or CSV, then try again.");
+  const buf = await file.arrayBuffer();
+  const head = new Uint8Array(buf.slice(0, 4));
+  if (head[0] === 0x50 && head[1] === 0x4b) return readXlsx(buf);
+  if (head[0] === 0xd0 && head[1] === 0xcf) throw new Error("That's an old Excel file (.xls). Open it in Excel and save it as .xlsx or CSV, then try again.");
+  let text = new TextDecoder("utf-8").decode(buf);
+  if (text.indexOf("\ufffd") >= 0) text = new TextDecoder("windows-1252").decode(buf);
+  return parseCsv(text);
+}
+function parseCsv(text) {
+  text = text.replace(/^\ufeff/, "");
+  const first = text.split(/\r?\n/).find(l => l.trim()) || "";
+  const delim = ["\t", ";", ","].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; continue; }
+    if (ch === '"' && cell === "") q = true;
+    else if (ch === delim) { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows.map(r => r.map(c => c.trim())).filter(r => r.some(c => c));
+}
+async function readXlsx(buf) {
+  const dv = new DataView(buf), td = new TextDecoder();
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error("This file couldn't be read. Save it as CSV or .xlsx and try again.");
+  const files = new Map();
+  for (let k = 0, n = dv.getUint16(eocd + 10, true), off = dv.getUint32(eocd + 16, true); k < n && dv.getUint32(off, true) === 0x02014b50; k++) {
+    const nlen = dv.getUint16(off + 28, true);
+    files.set(td.decode(new Uint8Array(buf, off + 46, nlen)), { method: dv.getUint16(off + 10, true), size: dv.getUint32(off + 20, true), at: dv.getUint32(off + 42, true) });
+    off += 46 + nlen + dv.getUint16(off + 30, true) + dv.getUint16(off + 32, true);
+  }
+  const read = async nm => {
+    const f = files.get(nm); if (!f) return null;
+    const data = new Uint8Array(buf, f.at + 30 + dv.getUint16(f.at + 26, true) + dv.getUint16(f.at + 28, true), f.size);
+    if (f.method === 0) return td.decode(data);
+    return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  };
+  const xml = s => new DOMParser().parseFromString(s, "application/xml");
+  const shared = [];
+  const ss = await read("xl/sharedStrings.xml");
+  if (ss) for (const si of xml(ss).getElementsByTagName("si")) shared.push([...si.getElementsByTagName("t")].map(t => t.textContent).join(""));
+  const sheet = files.has("xl/worksheets/sheet1.xml") ? "xl/worksheets/sheet1.xml" : [...files.keys()].filter(k => /^xl\/worksheets\/[^/]+\.xml$/.test(k)).sort()[0];
+  if (!sheet) throw new Error("No sheet found in this Excel file.");
+  const colOf = ref => { let n = 0; for (const ch of String(ref).replace(/\d+/g, "")) n = n * 26 + ch.toUpperCase().charCodeAt(0) - 64; return n - 1; };
+  const rows = [];
+  for (const r of xml(await read(sheet)).getElementsByTagName("row")) {
+    const row = [];
+    [...r.getElementsByTagName("c")].forEach((c, i) => {
+      const t = c.getAttribute("t"), v = c.getElementsByTagName("v")[0], ref = c.getAttribute("r");
+      let val = t === "inlineStr" ? [...c.getElementsByTagName("t")].map(x => x.textContent).join("") : v ? v.textContent : "";
+      if (t === "s") val = shared[Number(val)] || "";
+      row[ref ? colOf(ref) : i] = String(val).trim();
+    });
+    for (let i = 0; i < row.length; i++) if (row[i] === undefined) row[i] = "";
+    if (row.some(x => x)) rows.push(row);
+  }
+  return rows;
+}
+/** Which column holds the names, prices and item numbers (from the header words). -1 = none. */
+function guessPriceColumns(header) {
+  const hs = header.map(x => String(x || "").toLowerCase().replace(/[^a-z0-9#]+/g, " ").trim());
+  const find = (...res) => { for (const re of res) { const i = hs.findIndex(x => re.test(x)); if (i >= 0) return i; } return -1; };
+  const price = find(/^(price|base price|item price|default price|menu price|unit price|regular price|sell price|selling price|retail|retail price)$/, /price/, /^amount$/);
+  const name = find(/^(name|item name|menu item|menu item name|product name|display name|button name)$/, /^(item|product|description|item description)$/, /name/);
+  const code = find(/^(id|item id|item #|item no|item number|plu|plu #|sku|code|item code|product id|barcode|upc)$/, /(^| )(plu|sku|upc)( |$)/);
+  return { name, price: price === name ? -1 : price, code: code === name || code === price ? -1 : code };
+}
+async function importPricesDialog() {
+  let rows = null, cols = null, source = "Shift4 Dine", addNew = true, result = null, busy = false, timer = 0;
+  const status = h("div", { class: "imp-status" }), mapBox = h("div", {}), resBox = h("div", { class: "imp-result" });
+  const fileIn = h("input", { type: "file", accept: ".csv,.txt,.tsv,.xlsx,text/csv", "aria-label": "Price file" });
+  const goBtn = h("button", { type: "button", class: "primary", disabled: true }, "Import");
+  const srcSel = h("select", { "aria-label": "Where the prices come from", onchange: e => { source = e.target.value; check(); } },
+    [["Shift4 Dine", "Shift4 Dine"], ["Acadis POS", "Acadis POS"], ["Other file", "Another program"]].map(([v, l]) => h("option", { value: v, selected: v === source }, l)));
+  const send = preview => api("POST", "/prices/import", { source, addNew, preview,
+    rows: rows.slice(1).map(r => ({ name: r[cols.name] || "", price: r[cols.price] || "", code: cols.code >= 0 ? r[cols.code] || "" : "" })) });
+  const check = () => { clearTimeout(timer); if (rows && cols && cols.name >= 0 && cols.price >= 0) timer = setTimeout(doCheck, 150); else { result = null; drawRes(); } };
+  async function doCheck() {
+    try { result = await send(true); } catch (e) { result = null; resBox.replaceChildren(h("p", { class: "small", style: "color:var(--danger,#b91c1c)" }, e.message)); goBtn.disabled = true; return; }
+    drawRes();
+  }
+  const list = (title, items, fmt) => items.length ? h("details", { class: "imp-list" }, h("summary", {}, title), h("ul", { class: "small" }, items.slice(0, 100).map(x => h("li", {}, fmt(x))))) : null;
+  function drawRes() {
+    if (!result) { resBox.replaceChildren(); goBtn.disabled = true; return; }
+    const c = result.counts, todo = c.changed + c.added;
+    resBox.replaceChildren(
+      h("div", { class: "imp-counts" },
+        h("div", {}, h("strong", {}, c.changed), h("span", { class: "small" }, "price changes")),
+        h("div", {}, h("strong", {}, c.added), h("span", { class: "small" }, "new prices")),
+        h("div", {}, h("strong", {}, c.same), h("span", { class: "small" }, "already right")),
+        h("div", {}, h("strong", {}, c.skipped + c.full), h("span", { class: "small" }, "skipped"))),
+      list("Price changes", result.changed, x => [x.name + ": ", h("s", {}, x.from || "no price"), " → ", h("strong", {}, x.to)]),
+      list("New prices", result.added, x => x.name + ": " + x.shows),
+      list("Skipped", result.skipped, x => "Line " + (x.line + 1) + (x.name ? " (" + x.name + ")" : "") + ": " + x.why),
+      c.full ? h("p", { class: "small", style: "color:var(--danger,#b91c1c)" }, c.full + " new prices didn't fit: the price list holds 500. Untick “Add items” to update only the prices you already have.") : null);
+    goBtn.disabled = !todo;
+    goBtn.textContent = todo ? "Import " + todo + (todo === 1 ? " price" : " prices") : "Nothing to change";
+  }
+  function drawMap() {
+    if (!rows) { mapBox.replaceChildren(); return; }
+    const header = rows[0];
+    const colSel = (label, k, optional) => field(label, h("select", { onchange: e => { cols[k] = Number(e.target.value); drawMap(); check(); } },
+      optional ? h("option", { value: -1, selected: cols[k] < 0 }, "— none —") : h("option", { value: -1, selected: cols[k] < 0 }, "— pick a column —"),
+      header.map((x, i) => h("option", { value: i, selected: cols[k] === i }, (x || "Column " + (i + 1)) + (rows[1] && rows[1][i] ? "  (e.g. " + String(rows[1][i]).slice(0, 24) + ")" : "")))));
+    const show = [cols.name, cols.price, cols.code].filter(i => i >= 0);
+    mapBox.replaceChildren(
+      h("p", { class: "small muted", style: "margin:.25rem 0 .5rem" }, (rows.length - 1) + " rows found. Check the columns:"),
+      h("div", { class: "row" }, colSel("Item name", "name"), colSel("Price", "price")),
+      colSel("Item number (optional, keeps the link if a name changes)", "code", true),
+      show.length ? h("div", { class: "table-wrap imp-sample" }, h("table", { class: "small" },
+        h("thead", {}, h("tr", {}, show.map(i => h("th", {}, header[i] || "Column " + (i + 1))))),
+        h("tbody", {}, rows.slice(1, 6).map(r => h("tr", {}, show.map(i => h("td", {}, r[i] || ""))))))) : null,
+      h("label", { class: "check-row" }, h("input", { type: "checkbox", checked: addNew, onchange: e => { addNew = e.target.checked; check(); } }),
+        "Add items that aren't on my price list yet"));
+  }
+  fileIn.addEventListener("change", async () => {
+    const f = fileIn.files[0]; if (!f) return;
+    status.replaceChildren(h("span", { class: "small muted" }, "Reading " + f.name + "…")); rows = null; result = null; drawMap(); drawRes();
+    try {
+      const r = await readSheetFile(f);
+      if (r.length < 2) throw new Error("The file needs a header row and at least one item.");
+      rows = r; cols = guessPriceColumns(r[0]);
+      status.replaceChildren(h("span", { class: "small" }, "📄 " + f.name));
+      drawMap(); check();
+    } catch (e) { status.replaceChildren(h("span", { class: "small", style: "color:var(--danger,#b91c1c)" }, e.message)); }
+  });
+  const d = h("dialog", { class: "imp-dlg" }, h("form", { method: "dialog", onsubmit: e => e.preventDefault() },
+    h("h2", {}, "Import prices from a file"),
+    h("p", { class: "small muted" }, "Export your menu items with their prices from your register's back office (in Shift4 Dine: the menu or item list, as CSV or Excel), then pick the file here. Nothing changes until you press Import."),
+    field("Where are these prices from?", srcSel),
+    field("File (CSV or Excel .xlsx)", fileIn), status, mapBox, resBox,
+    h("p", { class: "small muted" }, "Prices are matched by item number, or else by name. Matching prices change on every TV within 30 seconds. Import the file again whenever prices change."),
+    h("div", { class: "dlg-actions" }, h("button", { type: "button", onclick: () => d.close() }, "Cancel"), goBtn)));
+  goBtn.addEventListener("click", async () => {
+    if (busy) return; busy = true; goBtn.disabled = true;
+    try {
+      const r = await send(false), c = r.counts;
+      d.close();
+      toast("Imported: " + c.changed + " price changes, " + c.added + " new prices. TVs update within 30 seconds.");
+      route();
+    } catch (e) { fail(e); goBtn.disabled = false; } finally { busy = false; }
+  });
+  d.addEventListener("close", () => { clearTimeout(timer); d.remove(); });
+  document.body.append(d);
+  d.showModal();
+}
+
+/** Short names for the price buttons: "" = typed here or from the register (pcAmerica). */
+const PRICE_SRC_SHORT = { "": "PCA", "Shift4 Dine": "Shift4", "Acadis POS": "Acadis", "Other file": "file" };
+/** The price lists a client has: PCA (typed / register) and one per program prices were imported from. */
+function priceGroups() {
+  const g = [...new Set(priceState.list.map(p => p.source || ""))];
+  if (!priceState.list.length) g.push("");
+  return g.sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
+}
+/** 💲 Insert prices PCA / Shift4 / …: puts a price tag where the cursor is in a words box. One button per price list. */
 function priceButton(input, apply, compact) {
-  return h("button", { type: "button", class: "small", title: "Put a price from your price list here. It changes on the TV when the price changes.",
+  const groups = compact ? [null] : priceGroups();
+  const btns = groups.map(g => h("button", { type: "button", class: "small", title: "Put a price from your price list here. It changes on the TV when the price changes.",
     onclick: () => pricePicker(tag => {
       const v = input.value, a = input.selectionStart == null ? v.length : input.selectionStart, z = input.selectionEnd == null ? a : input.selectionEnd;
       // A special's price box holds just the price.
@@ -6810,9 +6978,11 @@ function priceButton(input, apply, compact) {
       input.value = nv; apply(nv);
       const at = compact ? nv.length : a + tag.length;
       input.focus(); try { input.setSelectionRange(at, at); } catch (_) {}
-    }) }, compact ? "💲" : "💲 Insert prices PCA");
+    }, g) }, compact ? "💲" : "💲 Insert prices " + (PRICE_SRC_SHORT[g] || g)));
+  return btns.length === 1 ? btns[0] : h("span", { class: "price-btns" }, ...btns);
 }
-async function pricePicker(onPick) {
+/** group: "" = PCA prices, "Shift4 Dine" = prices imported from it…; null/undefined = every price. */
+async function pricePicker(onPick, group) {
   await loadPriceList(true);
   let q = "";
   const listBox = h("div", { class: "price-pick" });
@@ -6820,18 +6990,18 @@ async function pricePicker(onPick) {
   const pick = p => { d.close(); onPick(p.tag); toast("Added " + p.name + ". The TV shows " + (p.shows || "nothing until it has a price") + "."); };
   const draw = () => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const rows = priceState.list.filter(p => words.every(w => (p.name + " " + p.key).toLowerCase().includes(w)));
+    const rows = priceState.list.filter(p => (group == null || (p.source || "") === group) && words.every(w => (p.name + " " + p.key).toLowerCase().includes(w)));
     listBox.replaceChildren(...rows.map(p => h("button", { type: "button", class: "price-pick-row", onclick: () => pick(p) },
       h("span", {}, p.name, p.linked ? h("span", { class: "small muted" }, " 🔗") : null), h("strong", {}, p.shows || "—"))));
     if (!rows.length) listBox.append(h("p", { class: "muted small" }, priceState.list.length ? "No price matches." : "Your price list is empty."));
   };
   const search = h("input", { type: "search", placeholder: "Search prices…", oninput: e => { q = e.target.value; draw(); } });
   d = h("dialog", {}, h("form", { method: "dialog", onsubmit: e => e.preventDefault() },
-    h("h2", {}, "Insert prices PCA"),
+    h("h2", {}, group == null ? "Insert a price" : "Insert prices " + (PRICE_SRC_SHORT[group] || group)),
     h("p", { class: "small muted" }, "The price on the TV changes by itself when it changes on the Prices page or in the register."),
     search, listBox,
     h("div", { class: "dlg-actions" },
-      h("button", { type: "button", onclick: async () => {
+      group && group !== "" ? null : h("button", { type: "button", onclick: async () => {
         d.close();
         const p = await priceDialog();
         if (p) { await loadPriceList(true); onPick(p.tag); toast("Price added."); }

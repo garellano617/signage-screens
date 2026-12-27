@@ -131,6 +131,12 @@ How the designer works (like a simple video editor):
   - **Groups:** with several selected, tap **🔒 Group** (on the purple frame around them) or **🔒 Lock as group** (toolbar). A group stays together: tapping any member selects all of it; on the screen, drag to move them together and drag a **corner dot** to make the whole group bigger or smaller (everything keeps its place in the group); on the timeline its bars move and stretch together (locked bars show 🔒). **🔓 Ungroup** on the frame (or Unlock group in the toolbar) takes it apart.
 - The Delete key removes the selected items. Nothing reaches the TV until you click **Save changes**. Leaving the page without saving asks first.
 
+## Prices (menu → Prices)
+- A design shows a price with a tag like {price:ribeye}; change the price on the Prices page (or let the register change it) and every TV showing it changes within 30 seconds.
+- **Putting a price on a design:** click the words, then **💲 Insert prices PCA** (prices typed here or sent by the pcAmerica register through the inventory app). Prices imported from another program get their own button, e.g. **💲 Insert prices Shift4**, which lists only those prices. In the new designer layout the buttons are under **⚙ More options**.
+- **📄 Import prices from a file:** export the menu items with their prices from the register's back office (Shift4 Dine, Acadis POS or another program) as CSV or Excel .xlsx, pick where they're from and choose the file. The portal guesses the name, price and item number columns (you can change them) and shows what will happen before anything is saved: price changes, new prices, ones already right and skipped rows (no name, no price, listed twice). **Add items that aren't on my price list yet** can be unticked to only update prices already there. Prices are matched by item number, else by name (a price typed here with the same name is taken over). Old .xls files must be saved as .xlsx or CSV first. Import the file again whenever prices change. The list holds up to 500 prices.
+- The **Comes from** column says where each price comes from: Typed here, 🔗 the register, or 📄 the program it was imported from.
+
 ## Screen Monitoring
 
 Which screens are online now, uptime per hour (last 24 hours and 7 days), a wall of the latest screenshots, and "Screenshot all". A screen is offline when it hasn't checked in for a few minutes (no power, no internet, app closed).

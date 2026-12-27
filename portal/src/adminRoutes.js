@@ -19,6 +19,7 @@ const router = express.Router();
 // AI help questions can carry a screenshot (resized in the browser, base64): a bigger limit for that one address.
 router.use("/ai/help", express.json({ limit: "8mb" }));
 router.use("/ai/picture", express.json({ limit: "8mb" }));
+router.use("/prices/import", express.json({ limit: "4mb" })); // a whole menu exported from a register program
 router.use(express.json({ limit: "1mb" }));
 router.use((req, res, next) => { if (req.body === undefined) req.body = {}; next(); });
 
@@ -598,6 +599,7 @@ router.get("/prices", (req, res) => {
   res.json({ prices: prices.listPrices(cid), keys: req.user.role === "admin" ? prices.listKeys(cid) : null });
 });
 router.post("/prices", (req, res) => res.status(201).json(prices.createPrice(targetCustomer(req), req.body, byWho(req))));
+router.post("/prices/import", (req, res) => res.json(prices.importPrices(targetCustomer(req), req.body, byWho(req))));
 router.patch("/prices/:id", (req, res) => res.json(prices.updatePrice(req.cid || null, intId(req.params.id), req.body, byWho(req))));
 router.delete("/prices/:id", (req, res) => { prices.deletePrice(req.cid || null, intId(req.params.id)); res.json({ ok: true }); });
 // Store keys let a store program (the inventory app on the store's PC) read and change this client's prices only.

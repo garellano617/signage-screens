@@ -156,3 +156,51 @@ test("price list, store key, store program and TVs", async () => {
   cfg = (await call("GET", "/api/player/config", undefined, tv)).body;
   assert.equal(cfg.layers.text.blocks[0].text, "Ribeye \nGone ");
 });
+
+test("import prices from a file (Shift4 Dine): preview, match by item number / name, add new, skip bad rows", async () => {
+  assert.equal(prices.looseCents("$1,234.50"), 123450);
+  assert.equal(prices.looseCents("12,99"), 1299);
+  assert.equal(prices.looseCents(" 7 "), 700);
+  assert.equal(prices.looseCents("abc"), null);
+  assert.equal(prices.looseCents("-2"), null);
+  cookie = ""; scopeId = null;
+  await call("POST", "/api/auth/login", { email: "admin@test.local", password: "admin-pass-123" });
+  const c = (await call("POST", "/api/customers", { name: "Import Grill", billing: false })).body;
+  scopeId = c.id;
+  // A price typed by hand (adopted by name) and one linked to the PCA register (left alone).
+  const typed = (await call("POST", "/api/prices", { name: "Burger", price: "9.00" })).body;
+  const pca = (await call("POST", "/api/prices", { name: "Fries", price: "3.00" })).body;
+  const { run } = require("../src/db");
+  run("UPDATE price_items SET linked_code = 'R1', linked_name = 'Fries' WHERE id = ?", pca.id);
+  const rows = [
+    { name: "burger", price: "$9.50", code: "S100" },
+    { name: "Fries", price: "4.00", code: "S200" },
+    { name: "Shake", price: "5", code: "S300" },
+    { name: "Soda", price: "", code: "S400" },
+    { name: "", price: "2", code: "" },
+    { name: "Shake", price: "5", code: "S300" }
+  ];
+  let r = await call("POST", "/api/prices/import", { source: "Shift4 Dine", rows, preview: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.counts, { changed: 1, added: 2, same: 0, skipped: 3, full: 0 });
+  assert.equal(r.body.changed[0].to, "$9.50");
+  let list = (await call("GET", "/api/prices")).body.prices;
+  assert.equal(list.find(p => p.id === typed.id).price, 9, "preview saves nothing");
+  r = await call("POST", "/api/prices/import", { source: "Shift4 Dine", rows, preview: false });
+  assert.deepEqual(r.body.counts, { changed: 1, added: 2, same: 0, skipped: 3, full: 0 });
+  list = (await call("GET", "/api/prices")).body.prices;
+  const burger = list.find(p => p.id === typed.id);
+  assert.equal(burger.price, 9.5); assert.equal(burger.source, "Shift4 Dine"); assert.equal(burger.linked.code, "S100");
+  assert.equal(list.find(p => p.id === pca.id).price, 3, "a register-linked PCA price isn't taken by the file");
+  const fries2 = list.find(p => p.source === "Shift4 Dine" && p.name === "Fries");
+  assert.ok(fries2 && fries2.price === 4 && fries2.key !== pca.key, "the file's Fries is its own price");
+  // Again with a renamed item: found by item number; the same file twice changes nothing.
+  r = await call("POST", "/api/prices/import", { source: "Shift4 Dine", rows: [{ name: "Big Shake", price: "5.25", code: "S300" }], preview: false });
+  assert.deepEqual(r.body.counts, { changed: 1, added: 0, same: 0, skipped: 0, full: 0 });
+  r = await call("POST", "/api/prices/import", { source: "Shift4 Dine", rows, preview: true, addNew: false });
+  assert.equal(r.body.counts.added, 0);
+  assert.equal(r.body.counts.same, 2);
+  // Bad requests
+  assert.equal((await call("POST", "/api/prices/import", { source: "Nope", rows })).status, 400);
+  assert.equal((await call("POST", "/api/prices/import", { source: "Shift4 Dine", rows: [] })).status, 400);
+});

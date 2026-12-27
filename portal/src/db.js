@@ -360,6 +360,8 @@ CREATE TABLE IF NOT EXISTS price_keys (
 );
 CREATE INDEX IF NOT EXISTS price_keys_customer ON price_keys(customer_id);
 `);
+// Where a price comes from when it was imported from a file (e.g. "Shift4 Dine"); empty = typed here or the register (PCA).
+if (!hasColumn("price_items", "source")) db.exec("ALTER TABLE price_items ADD COLUMN source TEXT NOT NULL DEFAULT ''");
 
 /** Runs fn inside a transaction (rolls back if it throws). */
 function tx(fn) {

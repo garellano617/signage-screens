@@ -49,6 +49,7 @@ const out = p => ({
   id: p.id, key: p.key, tag: "{price:" + p.key + "}", name: p.name,
   price: p.cents === null ? null : p.cents / 100, dollar: !!p.dollar, suffix: p.suffix, shows: formatPrice(p),
   linked: p.linked_code ? { code: p.linked_code, name: p.linked_name || "" } : null,
+  source: p.source || "",
   changedBy: p.changed_by, updatedAt: p.updated_at
 });
 
@@ -151,6 +152,82 @@ function deletePrice(cid, id) {
   run("DELETE FROM price_items WHERE id = ?", p.id);
 }
 
+// ---------- import from a file (a menu exported from another register program, like Shift4 Dine) ----------
+const SOURCES = ["Shift4 Dine", "Acadis POS", "Other file"];
+const MAX_ROWS = 3000;
+const norm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+/** "$1,234.50" / "12.99" / 12.99 -> cents; anything else (empty, words, negative) -> null. */
+function looseCents(v) {
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 && v <= 99999.99 ? Math.round(v * 100) : null;
+  const t = String(v == null ? "" : v).replace(/[$\s]/g, "").replace(/,(?=\d{3}(\D|$))/g, "").replace(",", ".");
+  if (!/^\d+(\.\d+)?$|^\.\d+$/.test(t)) return null;
+  const n = Number(t);
+  return n <= 99999.99 ? Math.round(n * 100) : null;
+}
+
+/**
+ * Prices from a file: { source, rows: [{ name, price, code }], addNew, preview }.
+ * Each row finds its price by the item number from the same program, else by name (that program's prices, then ones
+ * typed here that aren't linked to a register). With addNew, the rest become new prices. preview: nothing is saved,
+ * only what would happen comes back.
+ */
+function importPrices(cid, b, by) {
+  b = b || {};
+  const source = SOURCES.includes(b.source) ? b.source : null;
+  if (!source) throw bad("Pick where the prices come from.");
+  const rows = Array.isArray(b.rows) ? b.rows : null;
+  if (!rows || !rows.length) throw bad("The file has no rows to import.");
+  if (rows.length > MAX_ROWS) throw bad("The file has too many rows (" + MAX_ROWS + " at most).");
+  const preview = b.preview !== false, addNew = b.addNew !== false;
+  const result = { preview, source, changed: [], added: [], same: 0, skipped: [], full: 0 };
+  const run1 = () => {
+    const mine = all("SELECT * FROM price_items WHERE customer_id = ?", cid);
+    const byCode = new Map(), byName = new Map(), typedByName = new Map();
+    for (const p of mine) {
+      if (p.source === source && p.linked_code) byCode.set(p.linked_code, p);
+      if (p.source === source) byName.set(norm(p.name), p);
+      else if (!p.source && !p.linked_code && !typedByName.has(norm(p.name))) typedByName.set(norm(p.name), p);
+    }
+    let count = mine.length;
+    const seen = new Set();
+    rows.forEach((r, i) => {
+      const name = clip(r && r.name, 80), code = clip(r && r.code, 40) || null, line = i + 1;
+      if (!name) { result.skipped.push({ line, name: code || "", why: "no name" }); return; }
+      const cents = looseCents(r.price);
+      if (cents === null) { result.skipped.push({ line, name, why: "no price" }); return; }
+      const id = code ? "c:" + code : "n:" + norm(name);
+      if (seen.has(id)) { result.skipped.push({ line, name, why: "listed twice" }); return; }
+      seen.add(id);
+      const p = (code && byCode.get(code)) || byName.get(norm(name)) || typedByName.get(norm(name));
+      if (p) {
+        const relink = p.source !== source || (code && p.linked_code !== code);
+        if (p.cents === cents && !relink) { result.same++; return; }
+        if (p.cents !== cents) result.changed.push({ name: p.name, from: formatPrice(p), to: formatPrice({ ...p, cents }) });
+        else result.same++;
+        if (!preview) run("UPDATE price_items SET cents = ?, source = ?, linked_code = ?, linked_name = ?, changed_by = ?, updated_at = ? WHERE id = ?",
+          cents, source, code || p.linked_code, code ? name : p.linked_name, by || "", now(), p.id);
+        // Taken by this row: another row with the same name can't take it too.
+        byName.delete(norm(p.name)); typedByName.delete(norm(p.name));
+        return;
+      }
+      if (!addNew) { result.skipped.push({ line, name, why: "not on the price list" }); return; }
+      if (count >= MAX_ITEMS) { result.full++; return; }
+      count++;
+      result.added.push({ name, shows: formatPrice({ cents, dollar: 1, suffix: "" }) });
+      if (!preview) {
+        const key = freeKey(cid, name);
+        run(`INSERT INTO price_items (customer_id, key, name, cents, dollar, suffix, source, linked_code, linked_name, changed_by, updated_at, created_at)
+             VALUES (?, ?, ?, ?, 1, '', ?, ?, ?, ?, ?, ?)`, cid, key, name, cents, source, code, code ? name : null, by || "", now(), now());
+      }
+    });
+  };
+  if (preview) run1(); else tx(run1);
+  // Long lists: the counts are exact, the lists show the first ones.
+  result.counts = { changed: result.changed.length, added: result.added.length, same: result.same, skipped: result.skipped.length, full: result.full };
+  for (const k of ["changed", "added", "skipped"]) result[k] = result[k].slice(0, 300);
+  return result;
+}
+
 // ---------- store keys ----------
 const sha = s => crypto.createHash("sha256").update(s).digest("hex");
 const keyOut = k => ({ id: k.id, name: k.name, hint: k.hint, createdAt: k.created_at, lastUsedAt: k.last_used_at, lastIp: k.last_ip });
@@ -245,4 +322,4 @@ storeRouter.use((err, req, res, next) => {
   res.status(status).json({ error: status >= 500 ? "Something went wrong on the server." : err.message });
 });
 
-module.exports = { fillPrices, formatPrice, listPrices, createPrice, updatePrice, deletePrice, listKeys, createKey, deleteKey, storeRouter, keyFrom, PriceError };
+module.exports = { importPrices, SOURCES, looseCents, fillPrices, formatPrice, listPrices, createPrice, updatePrice, deletePrice, listKeys, createKey, deleteKey, storeRouter, keyFrom, PriceError };
