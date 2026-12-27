@@ -6885,7 +6885,7 @@ async function importPricesDialog() {
   const fileIn = h("input", { type: "file", accept: ".csv,.txt,.tsv,.xlsx,text/csv", "aria-label": "Price file" });
   const goBtn = h("button", { type: "button", class: "primary", disabled: true }, "Import");
   const srcSel = h("select", { "aria-label": "Where the prices come from", onchange: e => { source = e.target.value; check(); } },
-    [["Shift4 Dine", "Shift4 Dine"], ["Acadis POS", "Acadis POS"], ["Other file", "Another program"]].map(([v, l]) => h("option", { value: v, selected: v === source }, l)));
+    [["Shift4 Dine", "Shift4 Dine"], ["Acadia POS", "Acadia POS"], ["Other file", "Another program"]].map(([v, l]) => h("option", { value: v, selected: v === source }, l)));
   const send = preview => api("POST", "/prices/import", { source, addNew, preview,
     rows: rows.slice(1).map(r => ({ name: r[cols.name] || "", price: r[cols.price] || "", code: cols.code >= 0 ? r[cols.code] || "" : "" })) });
   const check = () => { clearTimeout(timer); if (rows && cols && cols.name >= 0 && cols.price >= 0) timer = setTimeout(doCheck, 150); else { result = null; drawRes(); } };
@@ -6961,7 +6961,7 @@ async function importPricesDialog() {
 }
 
 /** Short names for the price buttons: "" = typed here or from the register (pcAmerica). */
-const PRICE_SRC_SHORT = { "": "PCA", "Shift4 Dine": "Shift4", "Acadis POS": "Acadis", "Other file": "file" };
+const PRICE_SRC_SHORT = { "": "PCA", "Shift4 Dine": "Shift4", "Acadia POS": "Acadia", "Other file": "file" };
 /** The price lists a client has: PCA (typed / register) and one per program prices were imported from. */
 function priceGroups() {
   const g = [...new Set(priceState.list.map(p => p.source || ""))];

@@ -153,7 +153,7 @@ function deletePrice(cid, id) {
 }
 
 // ---------- import from a file (a menu exported from another register program, like Shift4 Dine) ----------
-const SOURCES = ["Shift4 Dine", "Acadis POS", "Other file"];
+const SOURCES = ["Shift4 Dine", "Acadia POS", "Other file"];
 const MAX_ROWS = 3000;
 const norm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 /** "$1,234.50" / "12.99" / 12.99 -> cents; anything else (empty, words, negative) -> null. */
