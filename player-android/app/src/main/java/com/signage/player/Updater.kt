@@ -21,7 +21,8 @@ import java.security.MessageDigest
  * When it differs from this app's own file, the new one is downloaded, checked and installed.
  *
  * - Device owner (set once with adb, see README) or Android 12+ updating itself: installs silently.
- * - Otherwise Android asks on the TV ("Do you want to install this update?"); someone presses Install.
+ * - Otherwise Android needs someone to press Install. That screen never pops up over the sign: the update waits
+ *   until someone presses Back 3 times and picks "Update app" in the menu.
  * Android only accepts the update when it is signed with the same key and has a higher version number,
  * so a wrong file can't replace the app. A file that fails is not tried again.
  */
@@ -37,17 +38,14 @@ object Updater {
     private var lastAttempt = 0L
     private var ownSha: String? = null
     /**
-     * Fire TV (Amazon stick): Android's "Install this update?" screen isn't popped up over the sign. It waits here
+     * Android's "Install this update?" screen isn't popped up over the sign (any TV). It waits here
      * until someone presses Back 3 times and picks "Update app" in the menu.
      */
     @Volatile var waitingConfirm: Intent? = null
     @Volatile private var waitingSha: String? = null
     val updateWaiting get() = waitingConfirm != null
 
-    /** An Amazon Fire TV / Fire TV Stick (not the Amazon edition: Amazon updates that one itself). */
-    fun isFireTv(ctx: Context) = ctx.packageManager.hasSystemFeature("amazon.hardware.fire_tv") || Build.MANUFACTURER.equals("Amazon", true)
-
-    /** Fire TV: holds the install screen for the menu instead of showing it now. */
+    /** Holds the install screen for the menu instead of showing it now. */
     fun holdForMenu(confirm: Intent, sha: String?) {
         waitingConfirm = confirm; waitingSha = sha
         status = "Update ready on the TV: press Back 3 times on the remote and pick Update app."
@@ -90,7 +88,7 @@ object Updater {
             return
         }
         if (sha == prefs.failedUpdate) return
-        // Already downloaded and waiting for "Update app" in the menu (Fire TV): don't fetch it again.
+        // Already downloaded and waiting for "Update app" in the menu: don't fetch it again.
         if (waitingConfirm != null && sha == waitingSha) return
         if (waitingConfirm != null) waitingConfirm = null // a newer one came out: get that instead
         val now = System.currentTimeMillis()
@@ -143,7 +141,7 @@ object Updater {
 
     private suspend fun install(ctx: Context, file: File, sha: String) = withContext(Dispatchers.IO) {
         val installer = ctx.packageManager.packageInstaller
-        // Unfinished installs of older files (e.g. left waiting on a Fire TV) would pile up.
+        // Unfinished installs of older files (left waiting for the menu) would pile up.
         runCatching { installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } } }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
@@ -169,7 +167,7 @@ object Updater {
     }
 }
 
-/** Result of an install: asks on screen when Android needs a person to confirm, remembers files that can't install. */
+/** Result of an install: keeps it for the menu when Android needs a person to confirm, remembers files that can't install. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val sha = intent.getStringExtra("sha")
@@ -179,15 +177,9 @@ class UpdateReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                // Fire TV: don't cover the sign; it waits for "Update app" in the Back ×3 menu.
-                if (confirm != null && Updater.isFireTv(ctx)) { Updater.holdForMenu(confirm, sha); return }
-                Updater.askingUntil = android.os.SystemClock.elapsedRealtime() + 10 * 60_000
-                Updater.status = "Update ready: press Install on the TV (or set the player up as device owner for silent updates)."
-                try {
-                    confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { ctx.startActivity(it) }
-                } catch (e: Exception) {
-                    Log.w("UpdateReceiver", "Couldn't show the install prompt", e)
-                }
+                // Never cover the sign: it waits for "Update app" in the Back ×3 menu (every TV).
+                if (confirm != null) Updater.holdForMenu(confirm, sha)
+                else Updater.status = "Update couldn't get ready on the TV. Trying again in 30 minutes."
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.status = "Updated, restarting…"
             PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.status = "Update cancelled on the TV" + (if (msg.isNotEmpty()) " ($msg)" else "") + ". Asking again in 30 minutes."

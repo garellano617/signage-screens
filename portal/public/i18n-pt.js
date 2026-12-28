@@ -366,3 +366,6 @@ Object.assign(window.I18N_PT.exact,{"Register connections":"Conexões com o caix
 
 // Prices: all three Insert prices buttons, empty ones explain how to get prices
 Object.assign(window.I18N_PT.exact,{"No Shift4 Dine prices yet. Export your menu from the Shift4 Dine back office (CSV or Excel) and import it here.":"Ainda não há preços do Shift4 Dine. Exporte seu cardápio do back office do Shift4 Dine (CSV ou Excel) e importe aqui.","📄 Import your Shift4 menu file":"📄 Importar seu arquivo de cardápio do Shift4","No Acadia POS prices yet. Connect Acadia and the prices come in by themselves (or import an Acadia file).":"Ainda não há preços da Acadia POS. Conecte a Acadia e os preços chegam sozinhos (ou importe um arquivo da Acadia).","📄 Import an Acadia file":"📄 Importar um arquivo da Acadia","To connect Acadia, ask the account admin to open Prices → Register connections.":"Para conectar a Acadia, peça ao administrador da conta para abrir Preços → Conexões com o caixa."});
+
+// Player: Back x3 opens the menu on every TV
+Object.assign(window.I18N_PT.exact,{"Press BACK three times (or hold it 3 seconds) for the player menu: Update app when an update is ready, portal address, kiosk mode, Exit.":"Pressione VOLTAR três vezes (ou segure 3 segundos) para o menu do player: Atualizar app quando há uma atualização pronta, endereço do portal, modo quiosque, Sair."});
