@@ -1151,3 +1151,5 @@ html.ed-full .ed.v2 .ed-fit { flex: 1 1 auto; display: flex; align-items: center
 .pos-steps li{margin:.2rem 0}
 .pos-actions{justify-content:flex-end;flex-wrap:wrap;gap:.35rem}
 @media (max-width:640px){.pos-card td{display:block;text-align:left!important}.pos-actions{justify-content:flex-start}}
+.price-empty{padding:.5rem 0}
+.price-empty .row-inline{flex-wrap:wrap;gap:.5rem}

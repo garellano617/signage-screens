@@ -6881,8 +6881,8 @@ function guessPriceColumns(header) {
   const code = find(/^(id|item id|item #|item no|item number|plu|plu #|sku|code|item code|product id|barcode|upc)$/, /(^| )(plu|sku|upc)( |$)/);
   return { name, price: price === name ? -1 : price, code: code === name || code === price ? -1 : code };
 }
-async function importPricesDialog() {
-  let rows = null, cols = null, source = "Shift4 Dine", addNew = true, result = null, busy = false, timer = 0;
+async function importPricesDialog(preset, onDone) {
+  let rows = null, cols = null, source = preset || "Shift4 Dine", addNew = true, result = null, busy = false, timer = 0;
   const status = h("div", { class: "imp-status" }), mapBox = h("div", {}), resBox = h("div", { class: "imp-result" });
   const fileIn = h("input", { type: "file", accept: ".csv,.txt,.tsv,.xlsx,text/csv", "aria-label": "Price file" });
   const goBtn = h("button", { type: "button", class: "primary", disabled: true }, "Import");
@@ -6944,7 +6944,7 @@ async function importPricesDialog() {
       const r = await send(false), c = r.counts;
       d.close();
       toast("Imported: " + c.changed + " price changes, " + c.added + " new prices. TVs update within 30 seconds.");
-      route();
+      if (onDone) onDone(); else route();
     } catch (e) { fail(e); goBtn.disabled = false; } finally { busy = false; }
   });
   d.addEventListener("close", () => { clearTimeout(timer); d.remove(); });
@@ -7014,7 +7014,7 @@ function posLinkCard(info) {
   return box;
 }
 /** Connect Acadia POS (or change its key): steps, the key, a preview, then Connect. */
-async function acadiaDialog(link) {
+async function acadiaDialog(link, onDone) {
   let result = null, busy = false, timer = 0;
   const keyIn = h("input", { type: "password", autocomplete: "off", spellcheck: "false", maxlength: 200, placeholder: link ? "Leave empty to keep the key ending …" + link.hint : "Paste the API key", style: "width:100%;font-family:monospace" });
   const hostIn = h("input", { value: link ? link.host : "manage.acadiapos.com", maxlength: 100, style: "width:100%" });
@@ -7054,7 +7054,7 @@ async function acadiaDialog(link) {
       const r = await api("PUT", "/pos-links/acadia", body()), c = r.result.counts;
       d.close();
       toast("Acadia POS connected: " + c.changed + " price changes, " + c.added + " new prices. It checks again every 5 minutes.");
-      route();
+      if (onDone) onDone(); else route();
     } catch (e) { fail(e); goBtn.disabled = false; } finally { busy = false; }
   });
   d.addEventListener("close", () => { clearTimeout(timer); d.remove(); });
@@ -7067,9 +7067,8 @@ async function acadiaDialog(link) {
 const PRICE_SRC_SHORT = { "": "PCA", "Shift4 Dine": "Shift4", "Acadia POS": "Acadia", "Other file": "file" };
 /** The price lists a client has: PCA (typed / register) and one per program prices were imported from. */
 function priceGroups() {
-  const g = [...new Set(priceState.list.map(p => p.source || ""))];
-  if (!priceState.list.length) g.push("");
-  return g.sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
+  const fixed = ["", "Shift4 Dine", "Acadia POS"];
+  return [...fixed, ...[...new Set(priceState.list.map(p => p.source || ""))].filter(g => !fixed.includes(g)).sort()];
 }
 /** 💲 Insert prices PCA / Shift4 / …: puts a price tag where the cursor is in a words box. One button per price list. */
 function priceButton(input, apply, compact) {
@@ -7097,7 +7096,20 @@ async function pricePicker(onPick, group) {
     const rows = priceState.list.filter(p => (group == null || (p.source || "") === group) && words.every(w => (p.name + " " + p.key).toLowerCase().includes(w)));
     listBox.replaceChildren(...rows.map(p => h("button", { type: "button", class: "price-pick-row", onclick: () => pick(p) },
       h("span", {}, p.name, p.linked ? h("span", { class: "small muted" }, " 🔗") : null), h("strong", {}, p.shows || "—"))));
-    if (!rows.length) listBox.append(h("p", { class: "muted small" }, priceState.list.length ? "No price matches." : "Your price list is empty."));
+    if (rows.length) return;
+    const has = priceState.list.some(p => group == null || (p.source || "") === group);
+    if (has || q) { listBox.append(h("p", { class: "muted small" }, "No price matches.")); return; }
+    const again = () => { loadPriceList(true).then(() => pricePicker(onPick, group)); };
+    if (group === "Shift4 Dine") listBox.append(h("div", { class: "price-empty" },
+      h("p", { class: "small" }, "No Shift4 Dine prices yet. Export your menu from the Shift4 Dine back office (CSV or Excel) and import it here."),
+      h("button", { type: "button", class: "primary", onclick: () => { d.close(); importPricesDialog("Shift4 Dine", again); } }, "📄 Import your Shift4 menu file")));
+    else if (group === "Acadia POS") listBox.append(h("div", { class: "price-empty" },
+      h("p", { class: "small" }, "No Acadia POS prices yet. Connect Acadia and the prices come in by themselves (or import an Acadia file)."),
+      h("div", { class: "row-inline" },
+        priceState.keys ? h("button", { type: "button", class: "primary", onclick: () => { d.close(); acadiaDialog(null, again); } }, "🔌 Connect Acadia POS") : null,
+        h("button", { type: "button", onclick: () => { d.close(); importPricesDialog("Acadia POS", again); } }, "📄 Import an Acadia file")),
+      priceState.keys ? null : h("p", { class: "small muted" }, "To connect Acadia, ask the account admin to open Prices → Register connections.")));
+    else listBox.append(h("p", { class: "muted small" }, "Your price list is empty."));
   };
   const search = h("input", { type: "search", placeholder: "Search prices…", oninput: e => { q = e.target.value; draw(); } });
   d = h("dialog", {}, h("form", { method: "dialog", onsubmit: e => e.preventDefault() },
