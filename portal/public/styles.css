@@ -1153,3 +1153,10 @@ html.ed-full .ed.v2 .ed-fit { flex: 1 1 auto; display: flex; align-items: center
 @media (max-width:640px){.pos-card td{display:block;text-align:left!important}.pos-actions{justify-content:flex-start}}
 .price-empty{padding:.5rem 0}
 .price-empty .row-inline{flex-wrap:wrap;gap:.5rem}
+/* Price picker: tick several prices */
+.price-pick-row.multi .pp-name { display: flex; align-items: center; gap: .5rem; }
+.price-pick-row.multi input { pointer-events: none; margin: 0; width: 1.05rem; height: 1.05rem; flex: none; }
+.price-pick-row.multi.on { border-color: var(--primary, #2563eb); background: color-mix(in srgb, var(--primary, #2563eb) 9%, transparent); }
+.pp-top { gap: .5rem; flex-wrap: nowrap; }
+.pp-top input[type=search] { flex: 1; min-width: 0; }
+.pp-top button { white-space: nowrap; }

@@ -386,3 +386,6 @@ Object.assign(window.I18N_ES.exact,{"No Shift4 Dine prices yet. Export your menu
 
 // Player: Back x3 opens the menu on every TV
 Object.assign(window.I18N_ES.exact,{"Press BACK three times (or hold it 3 seconds) for the player menu: Update app when an update is ready, portal address, kiosk mode, Exit.":"Presiona ATRÁS tres veces (o mantenlo 3 segundos) para el menú del reproductor: Actualizar app cuando hay una actualización lista, dirección del portal, modo quiosco, Salir."});
+
+// Prices: tick several prices in the picker
+Object.assign(window.I18N_ES.exact,{"Put the item names in too (Picanha  $11.99)":"Poner también los nombres de los artículos (Picanha  $11.99)","Select all":"Seleccionar todo","Insert":"Insertar","Tick as many as you want.":"Marca todos los que quieras."});

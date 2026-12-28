@@ -7076,30 +7076,64 @@ function priceButton(input, apply, compact) {
   const btns = groups.map(g => h("button", { type: "button", class: "small", title: "Put a price from your price list here. It changes on the TV when the price changes.",
     onclick: () => pricePicker(tag => {
       const v = input.value, a = input.selectionStart == null ? v.length : input.selectionStart, z = input.selectionEnd == null ? a : input.selectionEnd;
+      // Several prices (one per line) start on a line of their own.
+      if (!compact && tag.includes("\n")) { if (a > 0 && v[a - 1] !== "\n") tag = "\n" + tag; if (z < v.length && v[z] !== "\n") tag += "\n"; }
       // A special's price box holds just the price.
       const nv = compact ? tag : v.slice(0, a) + tag + v.slice(z);
       input.value = nv; apply(nv);
       const at = compact ? nv.length : a + tag.length;
       input.focus(); try { input.setSelectionRange(at, at); } catch (_) {}
-    }, g) }, compact ? "💲" : "💲 Insert prices " + (PRICE_SRC_SHORT[g] || g)));
+    }, g, { multi: !compact && input.tagName === "TEXTAREA" }) }, compact ? "💲" : "💲 Insert prices " + (PRICE_SRC_SHORT[g] || g)));
   return btns.length === 1 ? btns[0] : h("span", { class: "price-btns" }, ...btns);
 }
 /** group: "" = PCA prices, "Shift4 Dine" = prices imported from it…; null/undefined = every price. */
-async function pricePicker(onPick, group) {
+/** opts.multi: tick several prices and insert them together, one per line (with their names if wanted). */
+async function pricePicker(onPick, group, opts = {}) {
   await loadPriceList(true);
   let q = "";
+  const multi = !!opts.multi;
+  const sel = []; // ticked prices, in the order they were ticked
   const listBox = h("div", { class: "price-pick" });
   let d;
   const pick = p => { d.close(); onPick(p.tag); toast("Added " + p.name + ". The TV shows " + (p.shows || "nothing until it has a price") + "."); };
+  let withNames = localStorage.getItem("sg-price-names") !== "0";
+  const namesBox = h("label", { class: "check-row small" }, h("input", { type: "checkbox", checked: withNames, onchange: e => { withNames = e.target.checked; localStorage.setItem("sg-price-names", withNames ? "1" : "0"); } }),
+    "Put the item names in too (Picanha  $11.99)");
+  const goBtn = h("button", { type: "button", class: "primary", disabled: true, onclick: () => {
+    if (!sel.length) return;
+    const text = sel.map(p => withNames ? p.name + "  " + p.tag : p.tag).join("\n");
+    d.close(); onPick(text);
+    toast(sel.length === 1 ? "Added " + sel[0].name + "." : "Added " + sel.length + " prices, one per line.");
+  } }, "Insert");
+  const allBtn = h("button", { type: "button", class: "small" }, "Select all");
+  const syncBtns = () => {
+    goBtn.disabled = !sel.length;
+    goBtn.textContent = sel.length ? "Insert " + sel.length + (sel.length === 1 ? " price" : " prices") : "Insert";
+  };
+  const toggle = (p, row) => {
+    const i = sel.indexOf(p);
+    if (i >= 0) sel.splice(i, 1); else sel.push(p);
+    row.classList.toggle("on", i < 0); row.querySelector("input").checked = i < 0;
+    syncBtns();
+  };
+  let shown = [];
   const draw = () => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const rows = priceState.list.filter(p => (group == null || (p.source || "") === group) && words.every(w => (p.name + " " + p.key).toLowerCase().includes(w)));
-    listBox.replaceChildren(...rows.map(p => h("button", { type: "button", class: "price-pick-row", onclick: () => pick(p) },
-      h("span", {}, p.name, p.linked ? h("span", { class: "small muted" }, " 🔗") : null), h("strong", {}, p.shows || "—"))));
+    const rows = shown = priceState.list.filter(p => (group == null || (p.source || "") === group) && words.every(w => (p.name + " " + p.key).toLowerCase().includes(w)));
+    listBox.replaceChildren(...rows.map(p => {
+      if (!multi) return h("button", { type: "button", class: "price-pick-row", onclick: () => pick(p) },
+        h("span", {}, p.name, p.linked ? h("span", { class: "small muted" }, " 🔗") : null), h("strong", {}, p.shows || "—"));
+      const on = sel.includes(p);
+      const row = h("button", { type: "button", class: "price-pick-row multi" + (on ? " on" : ""), "aria-pressed": String(on), onclick: () => { toggle(p, row); row.setAttribute("aria-pressed", String(sel.includes(p))); } },
+        h("span", { class: "pp-name" }, h("input", { type: "checkbox", checked: on, tabindex: -1, "aria-hidden": "true" }), p.name, p.linked ? h("span", { class: "small muted" }, " 🔗") : null),
+        h("strong", {}, p.shows || "—"));
+      return row;
+    }));
+    allBtn.style.display = multi && rows.length > 1 ? "" : "none";
     if (rows.length) return;
     const has = priceState.list.some(p => group == null || (p.source || "") === group);
     if (has || q) { listBox.append(h("p", { class: "muted small" }, "No price matches.")); return; }
-    const again = () => { loadPriceList(true).then(() => pricePicker(onPick, group)); };
+    const again = () => { loadPriceList(true).then(() => pricePicker(onPick, group, opts)); };
     if (group === "Shift4 Dine") listBox.append(h("div", { class: "price-empty" },
       h("p", { class: "small" }, "No Shift4 Dine prices yet. Export your menu from the Shift4 Dine back office (CSV or Excel) and import it here."),
       h("button", { type: "button", class: "primary", onclick: () => { d.close(); importPricesDialog("Shift4 Dine", again); } }, "📄 Import your Shift4 menu file")));
@@ -7112,17 +7146,24 @@ async function pricePicker(onPick, group) {
     else listBox.append(h("p", { class: "muted small" }, "Your price list is empty."));
   };
   const search = h("input", { type: "search", placeholder: "Search prices…", oninput: e => { q = e.target.value; draw(); } });
+  allBtn.addEventListener("click", () => {
+    const all = shown.every(p => sel.includes(p));
+    for (const p of shown) { const i = sel.indexOf(p); if (all && i >= 0) sel.splice(i, 1); else if (!all && i < 0) sel.push(p); }
+    draw(); syncBtns();
+  });
   d = h("dialog", {}, h("form", { method: "dialog", onsubmit: e => e.preventDefault() },
     h("h2", {}, group == null ? "Insert a price" : "Insert prices " + (PRICE_SRC_SHORT[group] || group)),
-    h("p", { class: "small muted" }, "The price on the TV changes by itself when it changes on the Prices page or in the register."),
-    search, listBox,
+    h("p", { class: "small muted" }, "The price on the TV changes by itself when it changes on the Prices page or in the register.", multi ? " " : null, multi ? h("strong", {}, "Tick as many as you want.") : null),
+    multi ? h("div", { class: "row-inline pp-top" }, search, allBtn) : search, listBox,
+    multi ? namesBox : null,
     h("div", { class: "dlg-actions" },
       group && group !== "" ? null : h("button", { type: "button", onclick: async () => {
         d.close();
         const p = await priceDialog();
         if (p) { await loadPriceList(true); onPick(p.tag); toast("Price added."); }
       } }, "+ New price"),
-      h("button", { type: "button", onclick: () => d.close() }, "Cancel"))));
+      h("button", { type: "button", onclick: () => d.close() }, "Cancel"),
+      multi ? goBtn : null)));
   d.addEventListener("close", () => d.remove());
   document.body.append(d);
   d.showModal();
