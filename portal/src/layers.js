@@ -267,6 +267,8 @@ function sanitizeLayers(input, checkImage) {
       // A built-in font, or one the client uploaded ("c:<font id>"; checked when the TV's config is made).
       font: CUSTOM_FONT.test(String(b.font)) ? String(b.font) : pick(b.font, FONTS, "sans"),
       align: pick(b.align, ["left", "center", "right"], ""),
+      // Menu lines: name on the left, price on the right ("space"), with dots between ("dots"); "" = off.
+      ...(kind === "text" && (b.cols === "space" || b.cols === "dots") ? { cols: b.cols } : {}),
       bold: !!b.bold,
       italic: !!b.italic,
       color: color(b.color, "#ffffff"),

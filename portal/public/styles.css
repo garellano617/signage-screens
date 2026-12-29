@@ -1160,3 +1160,5 @@ html.ed-full .ed.v2 .ed-fit { flex: 1 1 auto; display: flex; align-items: center
 .pp-top { gap: .5rem; flex-wrap: nowrap; }
 .pp-top input[type=search] { flex: 1; min-width: 0; }
 .pp-top button { white-space: nowrap; }
+/* Words boxes: one line per item (long lines scroll sideways instead of wrapping) */
+textarea.one-line-ta { white-space: pre; overflow-x: auto; overflow-wrap: normal; }

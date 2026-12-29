@@ -411,7 +411,11 @@
     var llh = b.llh || [];
     var anyLine = false;
     for (var k = 0; k < llh.length; k++) if (llh[k]) anyLine = true;
-    if (!runs.length && !wruns.length && !cruns.length && !fruns.length && !zruns.length && !yruns.length && !anyLine) { t.textContent = text; return; }
+    // Menu lines (b.cols): each line's name on the left and its price on the right (split at the last 2+ spaces or a tab),
+    // optionally with dots between ("dots").
+    var cols = b.cols === "space" || b.cols === "dots" ? b.cols : "";
+    if (!cols && !runs.length && !wruns.length && !cruns.length && !fruns.length && !zruns.length && !yruns.length && !anyLine) { t.textContent = text; return; }
+    if (cols) t.className += " so-menu";
     var all = runs.concat(wruns, cruns, fruns, zruns, yruns);
     var covering = function (list, a, z) { var hit = null; list.forEach(function (r) { if (r.s <= a && r.e >= z) hit = r; }); return hit; };
     var pos = 0;
@@ -423,6 +427,22 @@
         if (r.s > start && r.s < end) cuts.push(r.s);
         if (r.e > start && r.e < end) cuts.push(r.e);
       });
+      // Menu line: the part before the gap goes left, the part after it right.
+      var gapS = -1, gapE = -1, left = null, right = null;
+      if (cols) {
+        var re = /( {2,}|\t+)/g, m, last = null;
+        while ((m = re.exec(line))) last = m;
+        if (last && last.index > 0 && last.index + last[0].length < line.length) {
+          gapS = start + last.index; gapE = gapS + last[0].length;
+          cuts.push(gapS, gapE);
+          ln.className += " so-cols";
+          left = el("span", "so-cl"); right = el("span", "so-cr");
+          ln.appendChild(left);
+          if (cols === "dots") ln.appendChild(el("span", "so-dots"));
+          ln.appendChild(right);
+        }
+      }
+      var into = function (a) { return gapS < 0 ? ln : a < gapS ? left : right; };
       cuts.sort(function (a, c) { return a - c; });
       for (var i = 0; i < cuts.length - 1; i++) {
         var a = cuts[i], z = cuts[i + 1];
@@ -430,6 +450,7 @@
         var run = covering(runs, a, z), wr = covering(wruns, a, z);
         var cr = covering(cruns, a, z), fr = covering(fruns, a, z), zr = covering(zruns, a, z), yr = covering(yruns, a, z);
         var seg = text.slice(a, z);
+        if (gapS >= 0 && a >= gapS && z <= gapE) continue; // the gap itself: the columns make the space
         if (run || wr || cr || fr || zr || yr) {
           var sp = el("span", "", seg);
           if (run) sp.style.letterSpacing = run.ls + "em";
@@ -439,8 +460,8 @@
           if (zr) sp.style.fontSize = zr.z + "em";
           // Placement in the line: top / middle / bottom of the line's letters, or raised / lowered by an amount.
           if (yr) sp.style.verticalAlign = yr.v === "top" ? "text-top" : yr.v === "middle" ? "middle" : yr.v === "bottom" ? "text-bottom" : yr.v + "em";
-          ln.appendChild(sp);
-        } else ln.appendChild(document.createTextNode(seg));
+          into(a).appendChild(sp);
+        } else into(a).appendChild(document.createTextNode(seg));
       }
       // An empty line still takes its height.
       if (!line.length) ln.appendChild(document.createTextNode("​"));

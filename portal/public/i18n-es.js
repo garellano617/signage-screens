@@ -389,3 +389,6 @@ Object.assign(window.I18N_ES.exact,{"Press BACK three times (or hold it 3 second
 
 // Prices: tick several prices in the picker
 Object.assign(window.I18N_ES.exact,{"Put the item names in too (Picanha  $11.99)":"Poner también los nombres de los artículos (Picanha  $11.99)","Select all":"Seleccionar todo","Insert":"Insertar","Tick as many as you want.":"Marca todos los que quieras."});
+
+// Designer: menu lines
+Object.assign(window.I18N_ES.exact,{"⇹ Menu lines":"⇹ Líneas de menú","⇹ Menu lines ···":"⇹ Líneas de menú ···","Menu lines: each item's name on the left and its price on the right, lined up (tap again for dots between, again to turn off). Put two spaces between the name and the price.":"Líneas de menú: el nombre de cada artículo a la izquierda y su precio a la derecha, alineados (toca otra vez para puntos entre ellos, otra vez para quitarlo). Deja dos espacios entre el nombre y el precio."});

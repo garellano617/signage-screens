@@ -120,3 +120,9 @@
 /* A cropped picture: the box cuts off everything but the chosen part. */
 .so-crop { position: relative; overflow: hidden; width: 100%; height: 100%; }
 .so-crop img { position: absolute; max-width: none; display: block; }
+
+/* Menu lines: name on the left, price on the right (optionally with dots between) */
+.so-menu .so-cols { display: flex; align-items: baseline; gap: .35em; text-align: left; }
+.so-menu .so-cl { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.so-menu .so-cr { flex: none; margin-left: auto; white-space: nowrap; }
+.so-menu .so-dots { flex: 1 1 0; min-width: .6em; align-self: baseline; border-bottom: .12em dotted currentColor; opacity: .55; transform: translateY(-.25em); }

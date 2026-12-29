@@ -3946,9 +3946,9 @@ async function renderLayers(main, id, kind) {
     }
     const b = L.text.blocks[sel.i];
     if (b.kind === "text") {
-      const swTa = h("textarea", { rows: 2, maxlength: 600, oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); } }, b.text);
+      const swTa = h("textarea", { rows: 2, maxlength: 600, wrap: "off", class: "one-line-ta", oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); } }, b.text);
       return [h("label", { class: "simple-words" }, h("strong", { class: "small" }, "✏️ Words"), swTa),
-        priceButton(swTa, v => { const old = b.text; b.text = v; remapSpacing(b, old, b.text); change(); }),
+        priceButton(swTa, (v, lines) => { const old = b.text; b.text = v; remapSpacing(b, old, b.text); if (lines && !b.cols) { b.cols = "space"; drawToolbar(); } change(); }),
         ...sizeBtns(b),
         colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Color"),
         h("button", { type: "button", class: "small" + (gradOpen || b.grad ? " on" : ""), title: "Mix several colours across the letters", onclick: () => togglePanel("gradOpen") }, "🌈 Colour mix"),
@@ -4053,6 +4053,7 @@ async function renderLayers(main, id, kind) {
           tbBtn("B", b.bold, () => { b.bold = !b.bold; b.wt = 0; change(); drawToolbar(); }, "Bold (for any thickness, use Spacing & thickness)"),
           tbBtn("I", b.italic, () => { b.italic = !b.italic; change(); drawToolbar(); }, "Italic"),
           ...[["left", "⇤"], ["center", "↔"], ["right", "⇥"]].map(([a, l]) => tbBtn(l, b.align === a, () => { b.align = b.align === a ? "" : a; change(); drawToolbar(); }, "Align " + a)),
+          tbBtn(menuLabel(b), !!b.cols, () => { b.cols = MENU_NEXT[b.cols || ""]; if (!b.cols) delete b.cols; change(); drawToolbar(); }, MENU_TITLE),
           pr ? colorIn(partAt(b, "cruns", pr, b.color), v => { endTyping(); setPart(b, "cruns", "c", pr.s, pr.e, v, b.color); change(); after(); }, "Part")
             : colorIn(b.color, v => { b.color = v; change(); }, "Text"),
           colorIn(b.bg, v => { b.bg = v; if (!b.bgOpacity) { b.bgOpacity = 100; drawToolbar(); } change(); }, "Box"),
@@ -4199,6 +4200,7 @@ async function renderLayers(main, id, kind) {
         ...sizeBtns, colorIn(b.color || "#ffffff", v => { b.color = v; change(); }, "Colour"), mix,
         qb("B", !!b.bold, () => { b.bold = !b.bold; b.wt = 0; change(); drawToolbar(); }, "Bold"),
         ...[["left", "⇤"], ["center", "↔"], ["right", "⇥"]].map(([a, l]) => qb(l, b.align === a, () => { b.align = b.align === a ? "" : a; change(); drawToolbar(); }, "Align " + a)),
+        qb(menuLabel(b), !!b.cols, () => { b.cols = MENU_NEXT[b.cols || ""]; if (!b.cols) delete b.cols; change(); drawToolbar(); }, MENU_TITLE),
         qb("🖍 Contour", olOpen || !!b.ol, () => togglePanel("olOpen"), "A coloured line round the letters"), linkBtn(b)];
     } else if (b.kind === "image") {
       kids = [h("strong", { class: "small" }, "🖼 Picture"), ...sizeBtns, qb("↻ Turn", false, () => turnSel(90), "Turn a quarter to the right"),
@@ -4591,7 +4593,7 @@ async function renderLayers(main, id, kind) {
       const b = tab === "text" && isSel("block") && L.text.blocks[sel.i].kind === "text" ? L.text.blocks[sel.i] : null;
       if (b) {
         kids.push(h("div", { class: "sub-item" },
-          field("Selected text", textBox = h("textarea", { rows: 4, maxlength: 600, "data-i": String(sel.i),
+          field("Selected text", textBox = h("textarea", { rows: 4, maxlength: 600, "data-i": String(sel.i), wrap: "off", class: "one-line-ta",
             oninput: e => { const old = b.text; b.text = e.target.value; remapSpacing(b, old, b.text); change(); },
             // Highlighting part of the text: the Spacing sliders then change only that part.
             onselect: () => { typedRange = null; partMaybeChanged(); },
@@ -4605,7 +4607,7 @@ async function renderLayers(main, id, kind) {
               e.preventDefault();
               textMenu(e.clientX, e.clientY, b, s0, e0);
             } }, b.text)),
-          priceButton(textBox, v => { const old = b.text; b.text = v; remapSpacing(b, old, b.text); change(); }),
+          priceButton(textBox, (v, lines) => { const old = b.text; b.text = v; remapSpacing(b, old, b.text); if (lines && !b.cols) { b.cols = "space"; drawToolbar(); } change(); }),
           looksFields(b), timingFields(b)));
       }
       if (tab === "text") kids.push(h("div", { class: "ed-presets" }, h("div", { class: "small muted", style: "margin-bottom:.4rem" }, "Add text"),
@@ -7074,6 +7076,10 @@ function priceGroups() {
   return [...fixed, ...[...new Set(priceState.list.map(p => p.source || ""))].filter(g => !fixed.includes(g)).sort()];
 }
 /** 💲 Insert prices PCA / Shift4 / …: puts a price tag where the cursor is in a words box. One button per price list. */
+/** Menu lines: off → names left / prices right → with dots → off. */
+const MENU_NEXT = { "": "space", space: "dots", dots: "" };
+const menuLabel = b => b.cols === "dots" ? "⇹ Menu lines ···" : "⇹ Menu lines";
+const MENU_TITLE = "Menu lines: each item's name on the left and its price on the right, lined up (tap again for dots between, again to turn off). Put two spaces between the name and the price.";
 function priceButton(input, apply, compact) {
   const groups = compact ? [null] : priceGroups();
   // Where the prices go: where the cursor was put in the words, or else at the end.
@@ -7086,7 +7092,7 @@ function priceButton(input, apply, compact) {
       if (!compact && (lines || tag.includes("\n"))) { if (a > 0 && v[a - 1] !== "\n") tag = "\n" + tag; if (z < v.length && v[z] !== "\n") tag += "\n"; }
       // A special's price box holds just the price.
       const nv = compact ? tag : v.slice(0, a) + tag + v.slice(z);
-      input.value = nv; apply(nv);
+      input.value = nv; apply(nv, !compact && (lines || tag.includes("\n")));
       const at = compact ? nv.length : a + tag.length;
       input.focus(); try { input.setSelectionRange(at, at); } catch (_) {}
     }, g, { multi: !compact && input.tagName === "TEXTAREA" }) }, compact ? "💲" : "💲 Insert prices " + (PRICE_SRC_SHORT[g] || g)));
