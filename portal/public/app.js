@@ -1716,6 +1716,9 @@ async function renderLayers(main, id, kind) {
   }
 
   function hookBlock(node, b, i) {
+    // A design with prices is drawn from a copy with the prices filled in (withPrices): work on the real item,
+    // or moving / resizing it would change the copy and it would jump back.
+    if (L.text.blocks[i]) b = L.text.blocks[i];
     blockNodes[i] = node;
     // Turned: its flat box outline would show beside the turned picture (the frame turns with it instead).
     node.classList.toggle("ed-turned", !!(b && b.rot && (b.kind === "shape" || b.kind === "image" || b.kind === "text")));
@@ -7073,11 +7076,14 @@ function priceGroups() {
 /** 💲 Insert prices PCA / Shift4 / …: puts a price tag where the cursor is in a words box. One button per price list. */
 function priceButton(input, apply, compact) {
   const groups = compact ? [null] : priceGroups();
+  // Where the prices go: where the cursor was put in the words, or else at the end.
+  let placed = false;
+  for (const ev of ["click", "keyup", "select"]) input.addEventListener(ev, () => { placed = true; });
   const btns = groups.map(g => h("button", { type: "button", class: "small", title: "Put a price from your price list here. It changes on the TV when the price changes.",
-    onclick: () => pricePicker(tag => {
-      const v = input.value, a = input.selectionStart == null ? v.length : input.selectionStart, z = input.selectionEnd == null ? a : input.selectionEnd;
-      // Several prices (one per line) start on a line of their own.
-      if (!compact && tag.includes("\n")) { if (a > 0 && v[a - 1] !== "\n") tag = "\n" + tag; if (z < v.length && v[z] !== "\n") tag += "\n"; }
+    onclick: () => pricePicker((tag, lines) => {
+      const v = input.value, a = !placed || input.selectionStart == null ? v.length : input.selectionStart, z = !placed || input.selectionEnd == null ? a : input.selectionEnd;
+      // Items with their names (one per line) start on a line of their own.
+      if (!compact && (lines || tag.includes("\n"))) { if (a > 0 && v[a - 1] !== "\n") tag = "\n" + tag; if (z < v.length && v[z] !== "\n") tag += "\n"; }
       // A special's price box holds just the price.
       const nv = compact ? tag : v.slice(0, a) + tag + v.slice(z);
       input.value = nv; apply(nv);
@@ -7102,7 +7108,7 @@ async function pricePicker(onPick, group, opts = {}) {
   const goBtn = h("button", { type: "button", class: "primary", disabled: true, onclick: () => {
     if (!sel.length) return;
     const text = sel.map(p => withNames ? p.name + "  " + p.tag : p.tag).join("\n");
-    d.close(); onPick(text);
+    d.close(); onPick(text, withNames || sel.length > 1); // a lone price without its name goes right where the cursor is
     toast(sel.length === 1 ? "Added " + sel[0].name + "." : "Added " + sel.length + " prices, one per line.");
   } }, "Insert");
   const allBtn = h("button", { type: "button", class: "small" }, "Select all");
