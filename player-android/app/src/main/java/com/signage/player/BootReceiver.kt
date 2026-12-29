@@ -10,11 +10,10 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Log.i("BootReceiver", "Starting player after ${intent.action}")
         val launch = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(launch)
-        } catch (e: Exception) {
-            // Some Android versions block this unless "Display over other apps" is allowed; try again shortly.
-            SignageApp.scheduleRestart(context, 5_000)
-        }
+        // Backup timer first: Android 10+ may block the start below without any error. The player cancels it once open.
+        runCatching { SignageApp.scheduleRestart(context, 8_000) }
+        runCatching { context.startActivity(launch) }
+        // With the remote lock on, its service reconnects after an update and opens the player too (RemoteLock).
+        RemoteLock.service?.let { svc -> runCatching { svc.startActivity(launch) } }
     }
 }

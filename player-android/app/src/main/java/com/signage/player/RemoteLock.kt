@@ -17,7 +17,16 @@ import android.view.accessibility.AccessibilityEvent
  * Not in the Amazon edition (src/amazon/AndroidManifest.xml removes it).
  */
 class RemoteLock : AccessibilityService() {
-    override fun onServiceConnected() { service = this }
+    override fun onServiceConnected() {
+        service = this
+        // Android restarts this service after an app update (and at power on). It may open apps from the
+        // background, so it reopens the player if an update just closed it.
+        if (BuildConfig.AMAZON || playerOnScreen) return
+        val started = runCatching { Prefs(this).updateStartedAt }.getOrDefault(0L)
+        if (started > 0 && System.currentTimeMillis() - started < 30 * 60_000) runCatching {
+            startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
     override fun onUnbind(intent: android.content.Intent?): Boolean { if (service === this) service = null; return super.onUnbind(intent) }
     override fun onDestroy() { if (service === this) service = null; super.onDestroy() }
     private var lastLaunch = 0L

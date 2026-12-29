@@ -45,10 +45,28 @@ object Updater {
     @Volatile private var waitingSha: String? = null
     val updateWaiting get() = waitingConfirm != null
 
+    /**
+     * True when Android lets the player open itself again right after an update (or any time it is closed):
+     * Android 9 and older, "Display over other apps" (Auto-start) allowed, remote lock on, device owner,
+     * or the player set as the TV's home screen.
+     */
+    fun canReopen(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return true
+        if (runCatching { android.provider.Settings.canDrawOverlays(ctx) }.getOrDefault(false)) return true
+        if (RemoteLock.isOn(ctx) || DeviceOwner.isOwner(ctx)) return true
+        return runCatching {
+            val home = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+            home?.activityInfo?.packageName == ctx.packageName
+        }.getOrDefault(false)
+    }
+
     /** Holds the install screen for the menu instead of showing it now. */
-    fun holdForMenu(confirm: Intent, sha: String?) {
+    fun holdForMenu(ctx: Context, confirm: Intent, sha: String?) {
         waitingConfirm = confirm; waitingSha = sha
-        status = "Update ready on the TV: press Back 3 times on the remote and pick Update app."
+        // Not installed by itself: nothing was closed.
+        runCatching { Prefs(ctx).updateStartedAt = 0L }
+        status = "Update ready on the TV: press Back 3 times on the remote and pick Update app." +
+            (if (canReopen(ctx)) "" else " To let this TV update by itself and reopen the sign, pick Auto-start (or Remote lock) in that menu once.")
     }
 
     /** From the menu: shows Android's install screen for the waiting update. */
@@ -57,6 +75,7 @@ object Updater {
         waitingConfirm = null
         askingUntil = android.os.SystemClock.elapsedRealtime() + 10 * 60_000
         status = "Update ready: press Install on the TV."
+        runCatching { Prefs(ctx).updateStartedAt = System.currentTimeMillis() }
         return try {
             ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
         } catch (e: Exception) {
@@ -145,7 +164,10 @@ object Updater {
         runCatching { installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } } }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
-        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        // Silent install only when this TV lets the new version reopen the player by itself; otherwise Android asks,
+        // and the update waits in the Back ×3 menu (whoever presses Install is there to see it open again).
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(
+            if (canReopen(ctx)) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED else PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         val id = installer.createSession(params)
         val session = installer.openSession(id)
         try {
@@ -156,6 +178,7 @@ object Updater {
             val result = Intent(ctx, UpdateReceiver::class.java).putExtra("sha", sha)
             // The system adds the result to this intent, so it must be mutable.
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+            Prefs(ctx).updateStartedAt = System.currentTimeMillis()
             session.commit(PendingIntent.getBroadcast(ctx, id, result, flags).intentSender)
         } catch (e: Exception) {
             session.abandon()
@@ -178,7 +201,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 // Never cover the sign: it waits for "Update app" in the Back ×3 menu (every TV).
-                if (confirm != null) Updater.holdForMenu(confirm, sha)
+                if (confirm != null) Updater.holdForMenu(ctx, confirm, sha)
                 else Updater.status = "Update couldn't get ready on the TV. Trying again in 30 minutes."
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.status = "Updated, restarting…"

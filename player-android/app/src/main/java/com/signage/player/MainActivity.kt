@@ -120,6 +120,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SignageApp.cancelRestart(this) // we're open again: the backup restart timer isn't needed
+        runCatching { if (Prefs(this).updateStartedAt != 0L) Prefs(this).updateStartedAt = 0L }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // It kept crashing: show what went wrong instead of closing again (the portal got a report too).
         Prefs(this).crashLoop?.let { showCrashScreen(it); return }

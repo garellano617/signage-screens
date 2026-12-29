@@ -36,6 +36,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("tzFromPortal", false)
         set(v) = sp.edit().putBoolean("tzFromPortal", v).apply()
 
+    /** When an app update was started (ms): the new version opens the player by itself, whichever way Android allows. */
+    var updateStartedAt: Long
+        get() = sp.getLong("updateStartedAt", 0L)
+        set(v) = sp.edit().putLong("updateStartedAt", v).commit().let { }
+
     var failedUpdate: String?
         get() = sp.getString("failedUpdate", null)
         set(v) = sp.edit().putString("failedUpdate", v).apply()
