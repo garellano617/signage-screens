@@ -292,6 +292,35 @@ storeRouter.post("/prices/new", (req, res) => {
 });
 
 /**
+ * Several new prices at once, each linked to its register item: { prices: [{ name, price, suffix, item: { code, name } }] }.
+ * One request for the whole batch (up to 100), so adding many items does not run into the request limit.
+ * Each one is made on its own: a bad one is listed in failed, the others still go in.
+ */
+const MAX_BATCH = 100;
+storeRouter.post("/prices/new-many", (req, res) => {
+  const cid = req.priceKey.customer_id, by = "Store: " + req.priceKey.name;
+  const list = Array.isArray(req.body && req.body.prices) ? req.body.prices : null;
+  if (!list || !list.length) throw bad("Send { prices: [...] }.");
+  if (list.length > MAX_BATCH) throw bad("Too many new prices in one request (max " + MAX_BATCH + ").");
+  const created = [], failed = [];
+  tx(() => {
+    for (const x of list) {
+      const b = x && typeof x === "object" ? x : {};
+      try {
+        const p = createPrice(cid, { name: b.name, price: b.price, suffix: b.suffix, dollar: b.dollar }, by);
+        const code = b.item && typeof b.item === "object" ? clip(b.item.code, 40) || null : null;
+        if (code) run("UPDATE price_items SET linked_code = ?, linked_name = ? WHERE id = ?", code, clip(b.item.name, 80) || null, p.id);
+        created.push({ ...out(get("SELECT * FROM price_items WHERE id = ?", p.id)), code });
+      } catch (e) {
+        if (!(e instanceof PriceError)) throw e;
+        failed.push({ name: clip(b.name, 80), code: b.item && clip(b.item.code, 40), error: e.message });
+      }
+    }
+  });
+  res.status(201).json({ created, failed });
+});
+
+/**
  * Prices from the register: { prices: [{ key, price, item: { code, name } | null }] }. item null takes the link off.
  * Only what changed is written. Unknown keys are listed back (the price was deleted in the portal).
  */

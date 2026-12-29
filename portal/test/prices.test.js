@@ -135,6 +135,20 @@ test("price list, store key, store program and TVs", async () => {
   const nw = await call("POST", "/api/store/prices/new", { name: "Pork Chops", price: 3.99, suffix: "/lb" }, store);
   assert.equal(nw.status, 201);
   assert.equal(nw.body.key, "pork-chops");
+  // Many new prices in one request, each linked; a bad one is listed and the rest still go in.
+  const many = Array.from({ length: 70 }, (_, i) => ({ name: "Cut " + i, price: 1 + i / 100, suffix: "/lb", item: { code: "2001" + String(i).padStart(2, "0"), name: "CUT " + i } }));
+  many.push({ name: "Bad Price", price: "abc", item: { code: "299999", name: "BAD" } }, { name: "Pork Chops", price: 2.5, item: { code: "200555", name: "PORK CHOPS" } });
+  const nm = await call("POST", "/api/store/prices/new-many", { prices: many }, store);
+  assert.equal(nm.status, 201, JSON.stringify(nm.body));
+  assert.equal(nm.body.created.length, 71, "70 cuts and a second Pork Chops in one request (more than the 60 a minute limit)");
+  assert.deepEqual(nm.body.failed.map(f => f.name), ["Bad Price"]);
+  assert.equal(nm.body.created.find(p => p.code === "200555").key, "pork-chops-2", "a taken tag gets -2");
+  list = (await call("GET", "/api/prices")).body;
+  assert.deepEqual(list.prices.find(p => p.key === "cut-5").linked, { code: "200105", name: "CUT 5" });
+  assert.equal(list.prices.find(p => p.key === "cut-5").shows, "$1.05/lb");
+  assert.equal((await call("POST", "/api/store/prices/new-many", { prices: Array(101).fill({ name: "x" }) }, store)).status, 400);
+  assert.equal((await call("POST", "/api/store/prices/new-many", { prices: [] }, store)).status, 400);
+
   await call("POST", "/api/store/prices", { prices: [{ key: "ribeye", item: null }] }, store);
   list = (await call("GET", "/api/prices")).body;
   assert.equal(list.prices.find(p => p.key === "ribeye").linked, null);
