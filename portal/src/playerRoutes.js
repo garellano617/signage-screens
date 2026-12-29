@@ -83,6 +83,7 @@ router.post("/heartbeat", requirePlayer, (req, res) => {
     // Remote lock, coming back after another app, kiosk, time zone set from the portal (newer apps).
     remoteLock: clip(b.remoteLock, 20),
     comeBack: clip(b.comeBack, 20),
+    wallSync: clip(b.wallSync, 120),
     kiosk: clip(b.kiosk, 10),
     timeZoneSet: clip(b.timeZoneSet, 80),
     lanIp: /^\d{1,3}(\.\d{1,3}){3}$/.test(String(b.lanIp || "")) ? String(b.lanIp) : "",

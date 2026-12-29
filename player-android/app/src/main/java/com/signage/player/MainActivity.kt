@@ -120,6 +120,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SignageApp.cancelRestart(this) // we're open again: the backup restart timer isn't needed
+        WallLink.onShift = { ui.post { if (::overlay.isInitialized) overlay.syncClock() } }
         runCatching { if (Prefs(this).updateStartedAt != 0L) Prefs(this).updateStartedAt = 0L }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // It kept crashing: show what went wrong instead of closing again (the portal got a report too).
@@ -362,6 +363,8 @@ class MainActivity : ComponentActivity() {
         engine.volume = (s?.volume ?: 100) / 100f
         if (engine.wall != c.wall) {
             engine.wall = c.wall
+            // Video wall: also keep in step with the other screens over the local network.
+            if (c.wall != null) WallLink.start(this, c.wall, prefs.deviceId, prefs.serverUrl) else WallLink.stop()
             engine.restart()
         }
         if (!BuildConfig.AMAZON) DeviceOwner.applyTimeZone(this, s?.timeZone.orEmpty(), prefs)
@@ -442,6 +445,7 @@ class MainActivity : ComponentActivity() {
             .put("comeBack", if (BuildConfig.AMAZON) "" else if (RemoteLock.service != null) "remote lock" else
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(this)) "auto-start" else "off")
             .put("lanIp", lanIp())
+            .put("wallSync", WallLink.status)
             .put("timeZone", java.util.TimeZone.getDefault().let { tz -> tz.id + " (UTC" + (if (tz.getOffset(System.currentTimeMillis()) >= 0) "+" else "-") +
                 java.lang.String.format(java.util.Locale.US, "%02d:%02d", Math.abs(tz.getOffset(System.currentTimeMillis())) / 3_600_000, Math.abs(tz.getOffset(System.currentTimeMillis())) / 60_000 % 60) + ")" })
             .put("deviceTime", java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.US).format(java.util.Date()))
@@ -710,6 +714,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         ui.removeCallbacks(comeBack); ui.removeCallbacks(regainFocus)
+        WallLink.onShift = null
+        WallLink.stop()
         if (::engine.isInitialized) engine.release()
         if (::overlay.isInitialized) overlay.hide()
         super.onDestroy()
